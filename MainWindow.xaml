@@ -1,0 +1,53 @@
+﻿<Window x:Class="ApplyFlow.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="ApplyFlow" Height="940" Width="1480" MinHeight="680" MinWidth="1100"
+        Background="#F4F4F5" WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnPreviewKeyDown">
+    <DockPanel>
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_File">
+                <MenuItem Header="Open data folder" Click="OpenDataFolder" />
+                <MenuItem Header="Open documents folder" Click="OpenDocumentsFolder" />
+                <Separator />
+                <MenuItem Header="Quit" Click="QuitFromMenu" />
+            </MenuItem>
+            <MenuItem Header="_Edit">
+                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Tag="undo" Click="EditPage" />
+                <MenuItem Header="Redo" InputGestureText="Ctrl+Y" Tag="redo" Click="EditPage" />
+                <Separator />
+                <MenuItem Header="Cut" InputGestureText="Ctrl+X" Tag="cut" Click="EditPage" />
+                <MenuItem Header="Copy" InputGestureText="Ctrl+C" Tag="copy" Click="EditPage" />
+                <MenuItem Header="Paste" InputGestureText="Ctrl+V" Tag="paste" Click="EditPage" />
+                <MenuItem Header="Delete" Tag="delete" Click="EditPage" />
+                <Separator />
+                <MenuItem Header="Select all" InputGestureText="Ctrl+A" Tag="selectAll" Click="EditPage" />
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="Apply" InputGestureText="Ctrl+1" Tag="apply" Click="ShowView" />
+                <MenuItem Header="Applications" InputGestureText="Ctrl+2" Tag="applications" Click="ShowView" />
+                <MenuItem Header="Work history" InputGestureText="Ctrl+3" Tag="library" Click="ShowView" />
+                <MenuItem Header="PDF Studio" InputGestureText="Ctrl+4" Tag="studio" Click="ShowView" />
+                <MenuItem Header="Settings" InputGestureText="Ctrl+," Tag="settings" Click="ShowView" />
+                <Separator />
+                <MenuItem Header="Find an application…" InputGestureText="Ctrl+F" Click="FindApplication" />
+                <Separator />
+                <MenuItem Header="Reload page" InputGestureText="F5" Click="ReloadPage" />
+                <MenuItem Header="New browser tab" InputGestureText="Ctrl+T" Click="NewBrowserTab" />
+                <MenuItem Header="Reset zoom" InputGestureText="Ctrl+0" Click="ResetZoom" />
+                <MenuItem Header="Zoom in" InputGestureText="Ctrl++" Click="ZoomIn" />
+                <MenuItem Header="Zoom out" InputGestureText="Ctrl+-" Click="ZoomOut" />
+                <Separator />
+                <MenuItem Header="Toggle full screen" InputGestureText="F11" Click="ToggleFullScreen" />
+            </MenuItem>
+            <MenuItem Header="_Window">
+                <MenuItem Header="Minimize" InputGestureText="Ctrl+M" Click="MinimizeWindow" />
+                <MenuItem Header="Close" InputGestureText="Ctrl+W" Click="CloseWindow" />
+            </MenuItem>
+        </Menu>
+        <Grid>
+            <wv2:WebView2 x:Name="UiView" />
+        </Grid>
+    </DockPanel>
+</Window>

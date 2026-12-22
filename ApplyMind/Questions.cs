@@ -1,0 +1,210 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+
+namespace ApplyFlow.Desktop.ApplyMind;
+
+/// <summary>Question wording rules, ported from src/services/forms/questionMatch.ts and src/utils/text.ts.</summary>
+internal static class Questions
+{
+    private static readonly string[][] SynonymGroups =
+    [
+        ["hear about", "learn about", "find out about", "find about", "come across", "know about"],
+        ["this job", "this role", "this position", "this opportunity", "this opening", "us"],
+        ["visa sponsorship", "sponsorship for employment", "immigration sponsorship", "require sponsorship", "need sponsorship", "h-1b sponsorship", "employment visa status"],
+        ["authorized to work", "legally authorized", "eligible to work", "right to work", "work authorization", "legally eligible", "legally permitted"],
+        ["united states", "u.s.", "u.s.a.", "usa", "us"],
+        ["relocate", "relocation", "willing to move", "open to relocation"],
+        ["on-site", "onsite", "in office", "in-office", "work on site"],
+        ["salary expectations", "expected salary", "desired salary", "desired compensation", "compensation expectations", "pay expectation", "desired pay"],
+        ["start date", "available to start", "earliest start", "when can you start", "notice period"],
+        ["years of experience", "years experience", "how many years", "yrs of experience", "years of professional experience"],
+        ["previously employed", "former employee", "worked for this company", "previously worked", "ever been employed"],
+        ["security clearance", "clearance level", "active clearance"],
+        ["criminal", "convicted", "conviction", "felony", "background check"],
+        ["veteran status", "protected veteran", "military service", "armed forces"],
+        ["disability", "disability status", "reasonable accommodation"],
+        ["gender", "gender identity", "sex"],
+        ["race", "ethnicity", "racial ethnic", "racial/ethnic"],
+        ["how did you", "where did you", "how do you"],
+        ["referred by", "referral name", "who referred"],
+    ];
+
+    private static readonly HashSet<string> Stop =
+    [
+        "the", "you", "your", "are", "for", "and", "this", "that", "with", "have", "any", "please", "will", "can",
+        "what", "our", "job", "position", "role", "company", "a", "an", "of", "to", "in", "on", "or", "is", "do",
+        "does", "did", "be", "been", "being", "at", "by", "from", "as", "if", "we", "they", "their", "about",
+    ];
+
+    private static readonly HashSet<string> TokenStop =
+    [
+        .. ("a an and are as at be by for from has have in is it its of on or our that the this to with will you your we they their who what when where which while within " +
+            "without into over under per via using use including include etc senior junior lead principal staff sr jr ii iii iv i").Split(' '),
+    ];
+
+    // Built once. Training compares every question with every other one, and building about 80 patterns for each
+    // comparison froze the window for minutes with a few hundred saved answers.
+    private static readonly (Regex Phrase, string Replacement)[] Synonyms = SynonymGroups
+        .SelectMany(group => group.Select(phrase => (
+            new Regex(@"\b" + Regex.Escape(phrase).Replace(@"\ ", @"\s+") + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
+            " " + group[0].Replace(' ', '_') + " ")))
+        .ToArray();
+
+    private static readonly Regex NotWording = new(@"[^a-z0-9+#./\- ]+", RegexOptions.Compiled);
+    private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
+    private static readonly Regex YesNo = new(@"^(yes|no|y|n|prefer not to say)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex AsksForText = new(@"describe|explain|tell us about|walk us through", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Numeric = new(@"^-?[0-9]+(\.[0-9]+)?$", RegexOptions.Compiled);
+
+    private sealed record Parsed(string Canonical, List<string> Words, HashSet<string> WordSet, HashSet<string> Tokens);
+
+    private const int CacheLimit = 8000;
+    private static readonly ConcurrentDictionary<string, Parsed> Cache = new(StringComparer.Ordinal);
+
+    private static Parsed Parse(string text)
+    {
+        if (Cache.TryGetValue(text, out var hit)) return hit;
+        var canonical = BuildCanonical(text);
+        var words = canonical.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(LightStem).Where(w => w.Length > 2 && !Stop.Contains(w)).Distinct().ToList();
+        var parsed = new Parsed(canonical, words, [.. words], [.. Tokens(canonical)]);
+        if (Cache.Count >= CacheLimit) Cache.Clear();
+        Cache[text] = parsed;
+        return parsed;
+    }
+
+    public static string Canonicalize(string text) => Parse(text).Canonical;
+
+    public static List<string> QuestionWords(string text) => Parse(text).Words;
+
+    public static double QuestionSimilarity(string a, string b)
+    {
+        var pa = Parse(a);
+        var pb = Parse(b);
+        if (pa.Words.Count == 0 || pb.Words.Count == 0) return 0;
+        var inter = pa.WordSet.Count(pb.WordSet.Contains);
+        var jaccard = (double)inter / (pa.WordSet.Count + pb.WordSet.Count - inter);
+        var overlap = (double)inter / Math.Max(pa.WordSet.Count, pb.WordSet.Count);
+        return Math.Max(jaccard, Math.Max(overlap * 0.95, Jaccard(pa.Tokens, pb.Tokens)));
+    }
+
+    public static double ScoreAgainstPatterns(string fieldText, IEnumerable<string> patterns)
+    {
+        var text = fieldText.Trim();
+        if (text.Length == 0) return 0;
+        var field = Parse(text);
+        var best = 0d;
+        foreach (var raw in patterns)
+        {
+            var pattern = raw.Trim();
+            if (pattern.Length == 0) continue;
+            var words = Parse(pattern).Words;
+            if (words.Count == 0)
+            {
+                best = Math.Max(best, 0.78);
+                continue;
+            }
+            if (words.All(w => field.Canonical.Contains(w, StringComparison.Ordinal) || field.WordSet.Contains(w))) return 1;
+            var overlap = field.Words.Count > 0 ? (double)words.Count(field.WordSet.Contains) / Math.Max(words.Count, field.Words.Count) : 0;
+            best = Math.Max(best, Math.Max(overlap, QuestionSimilarity(pattern, text)));
+        }
+        return best;
+    }
+
+    /// <summary>The option that means <paramref name="value"/>: the same text, then one containing the other, then the closest wording.</summary>
+    public static string? MatchOption(IReadOnlyList<string> options, string value)
+    {
+        var v = value.Trim().ToLowerInvariant();
+        if (v.Length == 0) return null;
+        var exact = options.FirstOrDefault(o => o.Trim().ToLowerInvariant() == v);
+        if (exact != null) return exact;
+        var contains = options.FirstOrDefault(o =>
+        {
+            var lower = o.ToLowerInvariant();
+            return lower.Contains(v, StringComparison.Ordinal) || v.Contains(lower, StringComparison.Ordinal);
+        });
+        if (contains != null) return contains;
+        string? best = null;
+        var bestScore = 0d;
+        var wanted = Tokens(value).ToHashSet();
+        foreach (var option in options)
+        {
+            var have = Tokens(option).ToHashSet();
+            if (have.Count == 0 || wanted.Count == 0) continue;
+            var inter = wanted.Count(have.Contains);
+            var score = Math.Max((double)inter / Math.Min(wanted.Count, have.Count), (double)inter / (wanted.Count + have.Count - inter));
+            if (score >= 0.55 && (best is null || score > bestScore)) (best, bestScore) = (option, score);
+        }
+        return best;
+    }
+
+    private static string BuildCanonical(string text)
+    {
+        var s = " " + Normalize(text) + " ";
+        foreach (var (phrase, replacement) in Synonyms) s = phrase.Replace(s, replacement);
+        return Spaces.Replace(s, " ").Trim();
+    }
+
+    private static string Normalize(string text)
+    {
+        // JavaScript lower-cases İ to i plus a combining dot; .NET leaves it alone.
+        var s = text.Replace("İ", "i\u0307").ToLowerInvariant().Replace('‘', '\'').Replace('’', '\'').Replace('“', '"').Replace('”', '"');
+        return Spaces.Replace(NotWording.Replace(s, " "), " ").Trim();
+    }
+
+    private static IEnumerable<string> Tokens(string text) =>
+        Normalize(text).Split(' ').Select(t => t.Trim('.', '/', '-')).Where(t => t.Length > 1 && !TokenStop.Contains(t));
+
+    private static double Jaccard(HashSet<string> a, HashSet<string> b)
+    {
+        if (a.Count == 0 || b.Count == 0) return 0;
+        var inter = a.Count(b.Contains);
+        return (double)inter / (a.Count + b.Count - inter);
+    }
+
+    private static string LightStem(string w)
+    {
+        bool Ends(string suffix) => w.EndsWith(suffix, StringComparison.Ordinal);
+        if (w.Contains('_') || w.Length <= 3) return w;
+        if (Ends("ies") && w.Length > 5) return w[..^3] + "y";
+        if (Ends("ing") && w.Length > 5) return w[..^3];
+        if (Ends("ed") && w.Length > 4) return w[..^2];
+        if (Ends("es") && w.Length > 4) return w[..^2];
+        if (Ends("s") && w.Length > 4 && !Ends("ss")) return w[..^1];
+        return w;
+    }
+
+    public static string QuestionTypeOf(string category, string control, string answer, IReadOnlyList<string> options, string question)
+    {
+        if (category == "salary") return "salary";
+        if (category is "work_authorization" or "sponsorship") return "availability_authorization";
+        if (category == "years_experience") return "experience";
+        var trimmed = answer.Trim();
+        if (AsksForText.IsMatch(question)) return trimmed.Length > 280 ? "long_form" : "technical";
+        if (control == "textarea" || trimmed.Length > 280) return "long_form";
+        if (control is "select" or "combobox") return "dropdown";
+        var yesNoOptions = options.Count > 0 && options.All(o => YesNo.IsMatch(o.Trim()));
+        if (control == "radio" && (yesNoOptions || (options.Count == 0 && YesNo.IsMatch(trimmed)))) return "yes_no";
+        if (control is "radio" or "checkbox") return "multiple_choice";
+        return Numeric.IsMatch(trimmed.Replace(",", "")) ? "numeric" : "short_text";
+    }
+
+    /// <summary>A general answer fits any job. A job-scoped answer fits only that same job.</summary>
+    public static bool ContextsCompatible(string recordScope, string? recordPlatform, string? recordTitle, string? liveScope, string? livePlatform, string? liveTitle)
+    {
+        if (recordScope != "job") return true;
+        if (string.IsNullOrEmpty(liveScope) || liveScope == "general") return false;
+        if (!string.IsNullOrEmpty(recordPlatform) && !string.IsNullOrEmpty(livePlatform) && recordPlatform != livePlatform) return false;
+        if (!string.IsNullOrEmpty(recordTitle) && !string.IsNullOrEmpty(liveTitle) && recordTitle != liveTitle) return false;
+        return !string.IsNullOrEmpty(livePlatform) || !string.IsNullOrEmpty(liveTitle);
+    }
+
+    public static string? UnambiguousControlValue(string control, IReadOnlyList<string> options, string answer)
+    {
+        var value = answer.Trim();
+        if (value.Length == 0) return null;
+        var choice = control is "radio" or "select" or "combobox" or "checkbox";
+        if (!choice || options.Count == 0) return value;
+        var hits = options.Where(o => string.Equals(o.Trim(), value, StringComparison.OrdinalIgnoreCase)).ToList();
+        return hits.Count == 1 ? hits[0] : null;
+    }
+}
