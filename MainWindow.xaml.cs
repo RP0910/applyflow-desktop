@@ -159,6 +159,7 @@ public partial class MainWindow : Window
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "bridge.js")));
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "layout.js")));
         core.SetVirtualHostNameToFolderMapping(new Uri(UiOrigin).Host, Paths.RendererDir, CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += OnUiMessage;
         new AnthropicProxy(core, UiOrigin).Attach();
@@ -212,6 +213,7 @@ public partial class MainWindow : Window
     {
         _overlay = new BrowserOverlay { Owner = this };
         _overlay.Host.Children.Add(_jobsView);
+        _jobsView.SizeChanged += (_, _) => _browser?.FitActive();
         _overlay.PreviewKeyDown += OnPreviewKeyDown;
         _overlay.Activated += (_, _) => _editInJobs = true;
         _overlay.DpiChanged += (_, _) => Dispatcher.BeginInvoke(SyncOverlay);
@@ -263,6 +265,7 @@ public partial class MainWindow : Window
         _overlay.Place(
             UiView.PointToScreen(new System.Windows.Point(_pane.Left * zoom, _pane.Top * zoom)),
             UiView.PointToScreen(new System.Windows.Point(_pane.Right * zoom, _pane.Bottom * zoom)));
+        _browser?.FitActive();
         if (!_jobsStarted && _jobsEnvironment != null) _ = StartJobsAsync(_jobsEnvironment);
     }
 

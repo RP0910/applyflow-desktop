@@ -33,6 +33,7 @@ Before the first start, make a backup in the Electron version (Settings) and qui
 | --- | --- |
 | `www/` | The screens, the same build the Electron version uses. They call the app through `window.applyflow` |
 | `Assets/bridge.js` | `window.applyflow` for the screens |
+| `Assets/layout.js` | Drag handles that resize the menu and the Apply panel |
 | `Assets/page-host.js`, `dice-page.js`, `main-world.js` | Read and fill job pages |
 | `Assets/claude-page.js` | Reads and fills the Claude.ai page |
 | `Host/` | `IpcRouter` (every call the screens can make), secrets, JSON, the Claude API proxy |
@@ -54,7 +55,7 @@ The Electron project shipped `ApplyFlow-Setup-<version>.exe`. The C# release use
 powershell -File scripts/package-win.ps1
 ```
 
-That writes `release/ApplyFlow-Setup-2.3.15.exe`. The setup includes the .NET runtime, so the installed program does not need the SDK. Uninstalling removes the program and shortcuts and leaves `%APPDATA%\ApplyFlow` in place.
+That writes `release/ApplyFlow-Setup-2.3.16.exe`. The setup includes the .NET runtime, so the installed program does not need the SDK. Uninstalling removes the program and shortcuts and leaves `%APPDATA%\ApplyFlow` in place.
 
 ## Publish a folder you can copy
 

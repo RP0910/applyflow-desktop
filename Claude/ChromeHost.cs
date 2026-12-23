@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using System.Windows;
 using ApplyFlow.Desktop.Browser;
@@ -25,8 +28,10 @@ internal sealed class ChromeHost : IClaudeBrowser
     private string _signInTarget = "";
     private string _workerTarget = "";
     private IntPtr _signInHandle;
+    private IntPtr _workerHandle;
     private ChromeTab? _signInPage;
     private SignInWindow? _signInWindow;
+    private readonly Dictionary<string, IntPtr> _signInPopups = [];
     private bool _signInLost;
     private bool _closed;
     private Task _exit = Task.CompletedTask;
@@ -65,13 +70,14 @@ internal sealed class ChromeHost : IClaudeBrowser
         var exe = options.Executable ?? FindChrome() ?? throw new InvalidOperationException("Google Chrome is not installed.");
         Directory.CreateDirectory(options.UserDataDir);
         await CloseStaleAsync(options.UserDataDir);
+        // Port 0 makes Chrome set navigator.webdriver, and Cloudflare then keeps asking for its check. A chosen port does not.
+        var port = FreePort();
         var start = new ProcessStartInfo(exe) { UseShellExecute = false };
         string[] args =
         [
             $"--user-data-dir={options.UserDataDir}",
-            // Chrome picks a free port and writes it into the profile folder. With a port chosen here it writes nothing, and a
-            // Chrome left over from a crash could not be found again.
-            "--remote-debugging-port=0",
+            $"--remote-debugging-port={port}",
+            $"--remote-allow-origins=http://127.0.0.1:{port}",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-features=Translate,CalculateNativeWinOcclusion",
@@ -89,7 +95,10 @@ internal sealed class ChromeHost : IClaudeBrowser
         ChromeHost? host = null;
         try
         {
-            var cdp = await CdpClient.ConnectAsync(await WaitForChromeAsync(options.UserDataDir, child));
+            var address = await WaitForChromeAsync(port, child);
+            // Chrome writes DevToolsActivePort only for port 0. Keep the address so a leftover Chrome can still be closed.
+            SaveDebuggerAddress(options.UserDataDir, address);
+            var cdp = await CdpClient.ConnectAsync(address);
             host = new ChromeHost(options, child, cdp);
             await host.StartAsync();
             return host;
@@ -135,7 +144,9 @@ internal sealed class ChromeHost : IClaudeBrowser
     private async Task HideWorkerAsync()
     {
         var handle = await FindWindowAsync(w => w.Left < -5000 && w.Handle != _signInHandle, 6_000);
-        if (handle != IntPtr.Zero) await Win32.RunAsync(() => Win32.HideFromTaskbar(handle));
+        if (handle == IntPtr.Zero) return;
+        _workerHandle = handle;
+        await Win32.RunAsync(() => Win32.HideFromTaskbar(handle));
     }
 
     public async Task<IClaudeTab> OpenLoginAsync(string url)
@@ -152,7 +163,7 @@ internal sealed class ChromeHost : IClaudeBrowser
     {
         if (_signInWindow is not { } window || _signInLost) return null;
         if (_signInPage is null || _signInPage.IsClosed) _signInPage = await AttachAsync(_signInTarget, "claude sign-in", background: false);
-        var session = new SignInSession(_signInPage, window);
+        var session = new SignInSession(_signInPage, window, this);
         var opened = await window.OpenAsync(session.Close);
         // The person closed the window while it was opening. Another window would just flash open and shut.
         if (session.IsClosed) return session;
@@ -239,16 +250,121 @@ internal sealed class ChromeHost : IClaudeBrowser
         // Pop-ups of the hidden tab (not of the sign-in window) are closed. The hidden tab must not sit on the login page,
         // or this closes the account chooser as fast as Claude.ai opens it.
         var info = e["targetInfo"];
-        if (info?["type"].AsString() == "page" && _workerTarget.Length > 0 && info["openerId"].AsString() == _workerTarget) CloseTarget(info["targetId"].AsString() ?? "");
+        if (info?["type"].AsString() != "page") return;
+        var target = info["targetId"].AsString() ?? "";
+        var opener = info["openerId"].AsString() ?? "";
+        if (target.Length == 0) return;
+        if (_workerTarget.Length > 0 && opener == _workerTarget) CloseTarget(target);
+        // Chrome is launched parked at -30000, and a Google or Apple window opened from the embedded page often inherits
+        // that place. The person then sees the Claude.ai page and no sign-in dialog.
+        else if (_signInTarget.Length > 0 && opener == _signInTarget) _ = ShowSignInPopupAsync(target);
     }
 
     private void OnTargetGone(string target)
     {
         if (_tabs.TryGetValue(target, out var tab)) Forget(tab);
-        if (target == _workerTarget) _workerTarget = "";
+        _signInPopups.Remove(target);
+        if (target == _workerTarget)
+        {
+            _workerTarget = "";
+            _workerHandle = IntPtr.Zero;
+        }
         if (target != _signInTarget) return;
         _signInLost = true;
         _signInWindow?.Hide();
+    }
+
+    /// <summary>
+    /// Puts a window opened from the Claude.ai sign-in page on the screen and in front of ApplyFlow's own windows.
+    /// Chrome's launch flags park new windows off-screen, and the jobs overlay is a separate top-level window.
+    /// </summary>
+    private async Task ShowSignInPopupAsync(string target)
+    {
+        if (_closed || _signInLost || _signInPopups.ContainsKey(target)) return;
+        _signInPopups[target] = IntPtr.Zero;
+        IntPtr handle = IntPtr.Zero;
+        for (var waited = 0; waited < 6_000 && !_closed && _signInPopups.ContainsKey(target); waited += 120)
+        {
+            handle = await FindSignInPopupAsync(target);
+            if (handle != IntPtr.Zero) break;
+            await Task.Delay(120);
+        }
+        if (handle == IntPtr.Zero || !_signInPopups.ContainsKey(target)) return;
+        _signInPopups[target] = handle;
+        await PlaceSignInPopupAsync(target, handle, raise: true);
+        // Chrome can apply the parked launch position again just after the window first appears.
+        for (var i = 0; i < 10 && !_closed && _signInPopups.ContainsKey(target); i++)
+        {
+            await Task.Delay(150);
+            var now = await Win32.RunAsync(() => Win32.Bounds(handle));
+            if (now is { Left: < -5000 }) await PlaceSignInPopupAsync(target, handle, raise: true);
+        }
+    }
+
+    private async Task<IntPtr> FindSignInPopupAsync(string target)
+    {
+        var windows = await WindowsAsync();
+        var known = new HashSet<IntPtr>(_signInPopups.Values.Where(h => h != IntPtr.Zero)) { _signInHandle, _workerHandle };
+        var candidates = windows.Where(w => !known.Contains(w.Handle)).ToList();
+        if (candidates.Count == 0) return IntPtr.Zero;
+        try
+        {
+            var windowId = (await _cdp.Send("Browser.getWindowForTarget", new JsonObject { ["targetId"] = target }))["windowId"].AsInt();
+            var bounds = (await _cdp.Send("Browser.getWindowBounds", new JsonObject { ["windowId"] = windowId }))["bounds"];
+            var left = bounds?["left"].AsInt() ?? int.MinValue;
+            var top = bounds?["top"].AsInt() ?? int.MinValue;
+            var width = bounds?["width"].AsInt() ?? 0;
+            var height = bounds?["height"].AsInt() ?? 0;
+            var matched = candidates.FirstOrDefault(w => Math.Abs(w.Left - left) < 80 && Math.Abs(w.Top - top) < 80 && (width == 0 || Math.Abs(w.Width - width) < 80) && (height == 0 || Math.Abs(w.Height - height) < 80));
+            if (matched is not null) return matched.Handle;
+        }
+        catch (InvalidOperationException) { /* the window is matched by the handles ApplyFlow already knows */ }
+        return candidates.FirstOrDefault(w => w.Left >= -5000)?.Handle
+            ?? candidates.FirstOrDefault(w => w.Title.IndexOf("about:blank", StringComparison.OrdinalIgnoreCase) < 0)?.Handle
+            ?? candidates[0].Handle;
+    }
+
+    private async Task PlaceSignInPopupAsync(string target, IntPtr handle, bool raise)
+    {
+        var current = await Win32.RunAsync(() => Win32.Bounds(handle));
+        if (current is null) return;
+        var host = _signInWindow?.Handle ?? IntPtr.Zero;
+        var area = host != IntPtr.Zero ? await Win32.RunAsync(() => Win32.Bounds(host)) : null;
+        var onScreen = current.Left >= -5000 && current.Top >= -5000;
+        var width = onScreen && current.Width is >= 360 and <= 900 ? current.Width : 520;
+        var height = onScreen && current.Height is >= 420 and <= 900 ? current.Height : 720;
+        int left, top;
+        if (onScreen)
+        {
+            left = current.Left;
+            top = current.Top;
+        }
+        else if (area is not null)
+        {
+            left = area.Left + Math.Max(0, (area.Width - width) / 2);
+            top = area.Top + Math.Max(40, (area.Height - height) / 2);
+        }
+        else
+        {
+            left = 120;
+            top = 80;
+        }
+        if (!onScreen) await SetBoundsAsync(target, left, top, width, height);
+        var owner = host != IntPtr.Zero ? host : (_options.Owner() is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero);
+        await Win32.RunAsync(() =>
+        {
+            if (!onScreen) Win32.Place(handle, left, top, width, height);
+            if (raise) Win32.BringToFront(handle, owner);
+        });
+    }
+
+    private async Task RaiseSignInPopupsAsync()
+    {
+        foreach (var (target, handle) in _signInPopups.ToList())
+        {
+            if (handle == IntPtr.Zero) continue;
+            await PlaceSignInPopupAsync(target, handle, raise: true);
+        }
     }
 
     private void Forget(ChromeTab tab)
@@ -344,17 +460,34 @@ internal sealed class ChromeHost : IClaudeBrowser
         }
         catch (InvalidOperationException) { /* nothing is running there */ }
         try { File.Delete(Path.Combine(userDataDir, PortFile)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Chrome writes it again */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the next start writes it again */ }
     }
 
-    private static async Task<string> WaitForChromeAsync(string userDataDir, Process child)
+    private static int FreePort()
     {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static async Task<string> WaitForChromeAsync(int port, Process child)
+    {
+        using var handler = new HttpClientHandler { UseProxy = false };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(800) };
         var started = Stopwatch.StartNew();
         while (started.ElapsedMilliseconds < 20_000)
         {
             if (child.HasExited) throw new InvalidOperationException("Google Chrome closed before it was ready. Close any other ApplyFlow Chrome window and try again.");
-            if (DebuggerAddress(userDataDir) is { } address) return address;
-            await Task.Delay(100);
+            try
+            {
+                var json = await http.GetStringAsync($"http://127.0.0.1:{port}/json/version");
+                if (JsonUtil.ParseNode(json) is JsonObject body && body["webSocketDebuggerUrl"].AsString() is { Length: > 0 } address)
+                    return address;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { /* Chrome is not listening yet */ }
+            await Task.Delay(200);
         }
         throw new InvalidOperationException("Google Chrome did not start.");
     }
@@ -372,6 +505,13 @@ internal sealed class ChromeHost : IClaudeBrowser
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; /* not there yet, or being written */ }
     }
 
+    private static void SaveDebuggerAddress(string userDataDir, string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var url) || url.Port <= 0 || url.AbsolutePath.Length < 2) return;
+        try { File.WriteAllText(Path.Combine(userDataDir, PortFile), url.Port + "\n" + url.AbsolutePath + "\n"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* a leftover Chrome is then closed by hand */ }
+    }
+
     internal static async Task Quietly(Task work)
     {
         try { await work; }
@@ -383,13 +523,15 @@ internal sealed class ChromeHost : IClaudeBrowser
     {
         private readonly ChromeTab _page;
         private readonly SignInWindow _window;
+        private readonly ChromeHost _host;
         private readonly List<Action> _onClosed = [];
         private bool _ended;
 
-        public SignInSession(ChromeTab page, SignInWindow window)
+        public SignInSession(ChromeTab page, SignInWindow window, ChromeHost host)
         {
             _page = page;
             _window = window;
+            _host = host;
             page.OnClosed(Close);
         }
 
@@ -403,7 +545,9 @@ internal sealed class ChromeHost : IClaudeBrowser
 
         public void Focus()
         {
-            if (!IsClosed) _window.BringToFront();
+            if (IsClosed) return;
+            _window.BringToFront();
+            _ = _host.RaiseSignInPopupsAsync();
         }
 
         public void OnClosed(Action callback)

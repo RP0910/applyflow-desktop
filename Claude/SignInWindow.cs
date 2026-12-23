@@ -28,6 +28,9 @@ internal sealed class SignInWindow : IDisposable
     private bool _disposed;
     /// <summary>Goes up when the window is hidden, so an OpenAsync still in progress cannot show it again.</summary>
     private int _generation;
+    private int _layoutPass;
+    private (int Width, int Height) _laidOut;
+    private readonly SemaphoreSlim _layoutLock = new(1, 1);
 
     public SignInWindow(Func<Window?> owner, IntPtr page, Func<string> currentUrl)
     {
@@ -64,6 +67,8 @@ internal sealed class SignInWindow : IDisposable
         _watch.Start();
         return true;
     }
+
+    public IntPtr Handle => _window is null ? IntPtr.Zero : new WindowInteropHelper(_window).Handle;
 
     public void BringToFront()
     {
@@ -140,7 +145,10 @@ internal sealed class SignInWindow : IDisposable
             Owner = _owner(),
             Content = new DockPanel { Children = { header, _frame } },
         };
-        _frame.SizeChanged += async (_, _) => await LayoutAsync();
+        _frame.SizeChanged += (_, _) => QueueLayout();
+        window.SizeChanged += (_, _) => QueueLayout();
+        window.StateChanged += (_, _) => QueueLayout();
+        window.DpiChanged += (_, _) => QueueLayout();
         window.Activated += async (_, _) =>
         {
             // The window's own controls get the focus first. Hand it to the page so typing works.
@@ -166,39 +174,73 @@ internal sealed class SignInWindow : IDisposable
         window.Top = area.Top + Math.Max(0, (area.Height - window.Height) / 2);
     }
 
-    private bool Shown => _embedded && _window is { IsVisible: true };
+    private bool Shown => _embedded && _window is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    /// <summary>
+    /// Maximize and restore change the WPF size before the native host has caught up. Layout now, then again after
+    /// the next render so Chrome's page fills the frame instead of leaving the old rectangle.
+    /// </summary>
+    private void QueueLayout()
+    {
+        var pass = ++_layoutPass;
+        _ = LayoutSoonAsync(pass);
+    }
+
+    private async Task LayoutSoonAsync(int pass)
+    {
+        await LayoutAsync();
+        if (_window is null || pass != _layoutPass) return;
+        await _window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+        if (pass != _layoutPass) return;
+        await LayoutAsync();
+        await _window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+        if (pass != _layoutPass) return;
+        await LayoutAsync();
+    }
 
     /// <summary>Sizes Chrome's window so that its page fills the frame and its title bar and borders are cut off.</summary>
     private async Task LayoutAsync()
     {
-        if (!Shown) return;
-        var (width, height) = _frame.PixelSize();
-        _inset ??= await Win32.RunAsync(() => Win32.PageInset(_page));
-        var inset = _inset;
-        await Win32.RunAsync(() =>
+        await _layoutLock.WaitAsync();
+        try
         {
-            if (inset is null)
+            if (!Shown) return;
+            _inset ??= await Win32.RunAsync(() => Win32.PageInset(_page));
+            for (var attempt = 0; attempt < 3 && Shown; attempt++)
             {
-                Win32.Place(_page, 0, 0, width, height);
+                var (width, height) = _frame.PixelSize();
+                if (width < 2 || height < 2) return;
+                var inset = _inset;
+                await Win32.RunAsync(() =>
+                {
+                    if (inset is null)
+                    {
+                        Win32.Place(_page, 0, 0, width, height);
+                    }
+                    else
+                    {
+                        Win32.Place(_page, -inset.Left, -inset.Top, width + inset.Left + inset.Right, height + inset.Top + inset.Bottom);
+                        Win32.Crop(_page, inset.Left, inset.Top, inset.Left + width, inset.Top + height);
+                    }
+                    Win32.ShowWithoutFocus(_page);
+                    Win32.Raise(_page);
+                });
+                _laidOut = (width, height);
+                if (_frame.PixelSize() == (width, height)) return;
             }
-            else
-            {
-                Win32.Place(_page, -inset.Left, -inset.Top, width + inset.Left + inset.Right, height + inset.Top + inset.Bottom);
-                Win32.Crop(_page, inset.Left, inset.Top, inset.Left + width, inset.Top + height);
-            }
-            Win32.ShowWithoutFocus(_page);
-            Win32.Raise(_page);
-        });
+        }
+        finally { _layoutLock.Release(); }
     }
 
     private async Task WatchAsync()
     {
         if (!Shown) return;
         _address.Text = Uri.TryCreate(_currentUrl(), UriKind.Absolute, out var u) && u.Scheme == "https" ? u.Host : "claude.ai";
+        var size = _frame.PixelSize();
         var now = await Win32.RunAsync(() => Win32.PageInset(_page));
-        if (now != null && now != _inset)
+        if ((now != null && now != _inset) || size != _laidOut)
         {
-            _inset = now;
+            if (now != null) _inset = now;
             await LayoutAsync();
         }
         await FocusPageAsync();
@@ -221,7 +263,15 @@ internal sealed class SignInWindow : IDisposable
 
         protected override void DestroyWindowCore(HandleRef window) => DestroyWindow(window.Handle);
 
-        public (int Width, int Height) PixelSize() => GetClientRect(Handle, out var r) ? (r.Right, r.Bottom) : (0, 0);
+        public (int Width, int Height) PixelSize()
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var width = Math.Max(0, (int)Math.Round(ActualWidth * dpi.DpiScaleX));
+            var height = Math.Max(0, (int)Math.Round(ActualHeight * dpi.DpiScaleY));
+            // WPF's size is the frame the page must fill. The native host can still have the previous size after maximize or restore.
+            if (width > 1 && height > 1) return (width, height);
+            return Handle != IntPtr.Zero && GetClientRect(Handle, out var r) ? (r.Right, r.Bottom) : (0, 0);
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct ClientRect

@@ -9,7 +9,7 @@ namespace ApplyFlow.Desktop.Claude;
 /// </summary>
 internal static class Win32
 {
-    public sealed record WindowInfo(IntPtr Handle, int Left, int Top);
+    public sealed record WindowInfo(IntPtr Handle, int Left, int Top, int Width, int Height, string Title);
 
     /// <summary>How much of Chrome's window is not the page: its own title bar and borders.</summary>
     public sealed record Inset(int Left, int Top, int Right, int Bottom);
@@ -36,7 +36,8 @@ internal static class Win32
         {
             GetWindowThreadProcessId(window, out var owner);
             if (owner != processId || ClassName(window) != "Chrome_WidgetWin_1" || !GetWindowRect(window, out var r)) return true;
-            if (r.Right - r.Left >= 200 && r.Bottom - r.Top >= 200) found.Add(new WindowInfo(window, r.Left, r.Top));
+            if (r.Right - r.Left >= 200 && r.Bottom - r.Top >= 200)
+                found.Add(new WindowInfo(window, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, WindowTitle(window)));
             return true;
         }, IntPtr.Zero);
         return found;
@@ -131,6 +132,20 @@ internal static class Win32
         ShowWindow(window, 4);
     }
 
+    /// <summary>Screen pixels of a window, or null when it is gone.</summary>
+    public static WindowInfo? Bounds(IntPtr window)
+    {
+        if (window == IntPtr.Zero || !GetWindowRect(window, out var r)) return null;
+        return new WindowInfo(window, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, WindowTitle(window));
+    }
+
+    private static string WindowTitle(IntPtr window)
+    {
+        var title = new StringBuilder(512);
+        GetWindowText(window, title, title.Capacity);
+        return title.ToString();
+    }
+
     private static string ClassName(IntPtr window)
     {
         var name = new StringBuilder(256);
@@ -161,6 +176,7 @@ internal static class Win32
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int length);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder title, int length);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
     [DllImport("user32.dll")] private static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);

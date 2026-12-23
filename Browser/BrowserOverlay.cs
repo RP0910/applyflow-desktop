@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace ApplyFlow.Desktop.Browser;
 
@@ -34,10 +35,16 @@ internal sealed class BrowserOverlay : Window
     public void Place(System.Windows.Point topLeft, System.Windows.Point bottomRight)
     {
         const uint noZOrder = 0x0004, noActivate = 0x0010;
+        var widthPx = Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X));
+        var heightPx = Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y));
         if (!IsVisible) Show();
+        // Keep WPF's layout size in step with the HWND. WebView2 follows the WPF size, and a stale 1×1 layout
+        // makes the page paint wider than the pane, which looks clipped and slower than Electron.
+        var dpi = VisualTreeHelper.GetDpi(this);
+        Width = widthPx / dpi.DpiScaleX;
+        Height = heightPx / dpi.DpiScaleY;
         SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero,
-            (int)Math.Round(topLeft.X), (int)Math.Round(topLeft.Y),
-            Math.Max(1, (int)Math.Round(bottomRight.X - topLeft.X)), Math.Max(1, (int)Math.Round(bottomRight.Y - topLeft.Y)), noZOrder | noActivate);
+            (int)Math.Round(topLeft.X), (int)Math.Round(topLeft.Y), widthPx, heightPx, noZOrder | noActivate);
     }
 
     public void Park()

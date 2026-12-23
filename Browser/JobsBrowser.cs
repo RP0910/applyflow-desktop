@@ -39,6 +39,8 @@ internal sealed class JobsBrowser
     private bool _ready;
     private bool _visible = true;
     private bool _emitQueued;
+    private bool _fitQueued;
+    private System.Windows.Threading.DispatcherTimer? _fitTimer;
     private string? _firstUrl;
     private (List<string> Urls, List<int> Ids, int Active) _history = ([], [], -1);
 
@@ -489,13 +491,16 @@ internal sealed class JobsBrowser
             tab.Title = core.DocumentTitle;
             // A 403 or 404 counts as "not successful" here, but the site did answer and its page is on screen (a security check
             // is such a page). Only a page that could not be loaded at all is an error.
-            if (!e.IsSuccess && e.HttpStatusCode < 400 && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            // Electron ignores ERR_ABORTED (-3): another load took over, or the pane was resized. WebView2 reports that as
+            // OperationCanceled or ConnectionAborted. Showing it as "Couldn't open this page" makes a live page look crashed.
+            if (!e.IsSuccess && e.HttpStatusCode < 400 && !IsAborted(e.WebErrorStatus))
             {
                 var reason = Regex.Replace(e.WebErrorStatus.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
                 tab.Error = new PageError((int)e.WebErrorStatus, reason, tab.Requested);
                 _diagnostics.Record(Partition, Source(), "navigation-error", tab.Requested, reason, code: (int)e.WebErrorStatus);
             }
             Changed();
+            if (tab == _active) FitActive();
         };
         core.WebResourceResponseReceived += (_, e) =>
         {
@@ -509,6 +514,7 @@ internal sealed class JobsBrowser
     {
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDevToolsEnabled = Paths.IsDevelopment;
+        core.Settings.IsZoomControlEnabled = false;
         // The app has its own shortcuts (F5, Ctrl+F, Ctrl+T, zoom). Copy, paste and undo still work.
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.PermissionRequested += (_, e) =>
@@ -547,6 +553,68 @@ internal sealed class JobsBrowser
     }
 
     private static string WithoutFragment(string url) => url.Split('#', 2)[0];
+
+    private static bool IsAborted(CoreWebView2WebErrorStatus status) =>
+        status is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted;
+
+    /// <summary>Shrink the page just enough that a wide layout, such as Jobright, fits the pane without a sideways scrollbar.</summary>
+    public void FitActive()
+    {
+        if (_fitTimer is null)
+        {
+            _fitTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+            _fitTimer.Tick += async (_, _) =>
+            {
+                _fitTimer.Stop();
+                if (_fitQueued) return;
+                _fitQueued = true;
+                try { await FitAsync(_active); }
+                finally { _fitQueued = false; }
+            };
+        }
+        _fitTimer.Stop();
+        _fitTimer.Start();
+    }
+
+    private async Task FitAsync(Tab tab)
+    {
+        if (tab.Core is not { } core || tab.View.Visibility != Visibility.Visible || tab.View.ActualWidth < 40) return;
+        try
+        {
+            // Measure at 100% so a wider pane can grow the page back up. Jobright reflows to the zoomed width,
+            // so a measurement taken while already shrunk would keep the page small after the pane is dragged wider.
+            if (Math.Abs(tab.View.ZoomFactor - 1) > 0.001) tab.View.ZoomFactor = 1;
+            JsonNode? measure = null;
+            double inner = 0, needed = 0;
+            for (var wait = 0; wait < 8; wait++)
+            {
+                await Task.Delay(40);
+                measure = JsonUtil.ParseNode(await core.ExecuteScriptAsync(NeededWidthScript));
+                inner = measure?["inner"].AsNumber() ?? 0;
+                needed = measure?["needed"].AsNumber() ?? 0;
+                if (inner >= 40 && Math.Abs(inner - tab.View.ActualWidth) < 24) break;
+            }
+            if (inner < 40 || needed < 40) return;
+            var next = needed > inner + 8 ? Math.Clamp(inner / needed, 0.5, 1) : 1;
+            if (Math.Abs(next - tab.View.ZoomFactor) >= 0.01) tab.View.ZoomFactor = next;
+        }
+        catch (Exception)
+        {
+            // The page closed or navigated while it was being measured.
+        }
+    }
+
+    private const string NeededWidthScript = """
+        (() => {
+          const root = document.documentElement;
+          let needed = Math.max(root.scrollWidth, document.body ? document.body.scrollWidth : 0, window.innerWidth);
+          for (const el of document.querySelectorAll('body *')) {
+            const overflowX = getComputedStyle(el).overflowX;
+            if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > needed) needed = el.scrollWidth;
+          }
+          return { inner: window.innerWidth, needed };
+        })()
+        """;
 
     // ---- Security checks -------------------------------------------------------------------------------
 
