@@ -79,10 +79,18 @@ internal sealed class DiceInput
 
     private async Task<bool> PressKeyAsync(string key)
     {
-        if (key is not ("Escape" or "Tab")) return false;
-        var code = key == "Escape" ? 27 : 9;
+        var mapped = key switch
+        {
+            "Escape" => (Key: "Escape", Code: "Escape", Vk: 27),
+            "Tab" => (Key: "Tab", Code: "Tab", Vk: 9),
+            "Enter" => (Key: "Enter", Code: "Enter", Vk: 13),
+            "ArrowDown" => (Key: "ArrowDown", Code: "ArrowDown", Vk: 40),
+            " " => (Key: " ", Code: "Space", Vk: 32),
+            _ => (Key: "", Code: "", Vk: 0)
+        };
+        if (mapped.Vk == 0) return false;
         foreach (var type in new[] { "keyDown", "keyUp" })
-            await Cmd("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = key, ["code"] = key, ["windowsVirtualKeyCode"] = code, ["nativeVirtualKeyCode"] = code });
+            await Cmd("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = mapped.Key, ["code"] = mapped.Code, ["windowsVirtualKeyCode"] = mapped.Vk, ["nativeVirtualKeyCode"] = mapped.Vk });
         return true;
     }
 
