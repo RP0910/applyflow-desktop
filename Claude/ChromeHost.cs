@@ -179,10 +179,11 @@ internal sealed class ChromeHost : IClaudeBrowser
         if (_signInWindow is not { } window || _signInLost) return null;
         if (_signInPage is null || _signInPage.IsClosed) _signInPage = await AttachAsync(_signInTarget, "claude sign-in", background: false);
         var session = new SignInSession(_signInPage, window, this);
+        var navigating = _signInPage.TryNavigateAsync(url);
         var opened = await window.OpenAsync(session.Close);
         if (session.IsClosed) return session;
         if (!opened) return null;
-        _ = _signInPage.TryNavigateAsync(url);
+        _ = navigating;
         return session;
     }
 

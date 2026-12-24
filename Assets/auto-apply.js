@@ -65,6 +65,15 @@
     return `${job.title || 'Jobright job'}${company}`;
   };
 
+  const pausedReason = (reason) => {
+    const text = String(reason || '').trim();
+    if (!text) return 'This job needs you before it can be submitted.';
+    if (/[….]$|\.\.\.$/.test(text) || /company name research/i.test(text) || /^(Starting|Waiting|Researching|Generating|Writing|Opening|Reading|Tailoring|Preparing)\b/i.test(text)) {
+      return 'Stopped before this job finished.';
+    }
+    return text;
+  };
+
   const render = () => {
     const view = document.getElementById(VIEW_ID);
     if (!view) return;
@@ -98,7 +107,7 @@
         <div class="af-card">
           <h2>${escapeHtml(jobLine(job))}</h2>
           <div class="af-meta">${escapeHtml(job.updatedAt ? new Date(job.updatedAt).toLocaleString() : '')}</div>
-          <p class="af-reason">${escapeHtml(job.reason || 'This job needs you before it can be submitted.')}</p>
+          <p class="af-reason">${escapeHtml(pausedReason(job.reason))}</p>
           <div class="af-row">
             <button type="button" class="btn btn-primary" data-af="retry-one" data-key="${escapeHtml(job.jobKey)}">Retry this job</button>
             <button type="button" class="btn" data-af="open" data-url="${escapeHtml(job.url || '')}">Open job</button>
@@ -135,11 +144,20 @@
     }
   };
 
+  const applyPageActive = () => {
+    const desktop = document.querySelector('.desktop');
+    return !!desktop
+      && desktop.classList.contains('view-apply')
+      && !desktop.classList.contains('af-gpt-open')
+      && !desktop.classList.contains('af-auto-open');
+  };
+
   const restoreBrowserPane = () => {
     const place = () => {
       if (open) return;
-      invoke('dice.setVisible', true);
-      window.dispatchEvent(new Event('resize'));
+      const show = applyPageActive();
+      invoke('dice.setVisible', show);
+      if (show) window.dispatchEvent(new Event('resize'));
     };
     requestAnimationFrame(() => {
       place();

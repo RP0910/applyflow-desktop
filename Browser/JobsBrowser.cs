@@ -285,6 +285,9 @@ internal sealed class JobsBrowser
         else if (channel == "af:event" && payload["type"].AsString() == "AF_READY")
         {
             _ready = true;
+            _jobs.Loading = false;
+            _jobs.LoadWatch++;
+            QueueEmit();
             EmitJobs();
         }
         else if (channel == "af:event")
@@ -485,6 +488,7 @@ internal sealed class JobsBrowser
             tab.Requested = e.Uri;
             tab.Redirects = e.IsRedirected ? tab.Redirects + 1 : 0;
             if (tab.Redirects == 10) _diagnostics.Record(Partition, Source(), "redirect-loop", e.Uri, "10 redirects in one page load");
+            WatchLoading(tab);
             Changed();
         };
         core.ContentLoading += (_, _) =>
@@ -510,6 +514,7 @@ internal sealed class JobsBrowser
         };
         core.NavigationCompleted += (_, e) =>
         {
+            tab.LoadWatch++;
             tab.Loading = false;
             tab.Url = core.Source;
             tab.Title = core.DocumentTitle;
@@ -664,6 +669,42 @@ internal sealed class JobsBrowser
         if (OnChallengePage(tab)) NotAccepted(tab, $"Security check still showing after {ChallengePolicy.StuckMs / 1000} s");
     }
 
+    private void WatchLoading(Tab tab)
+    {
+        var check = ++tab.LoadWatch;
+        _ = SettleLoadingAsync(tab, check);
+    }
+
+    private async Task SettleLoadingAsync(Tab tab, int check)
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            await Task.Delay(750);
+            var settled = await OnUiAsync(async () =>
+            {
+                if (check != tab.LoadWatch || !tab.Loading || tab.Core is null) return true;
+                try
+                {
+                    var state = await tab.Core.ExecuteScriptAsync("document.readyState");
+                    if (check != tab.LoadWatch || !tab.Loading) return true;
+                    if (state.Contains("interactive", StringComparison.OrdinalIgnoreCase) || state.Contains("complete", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tab.Loading = false;
+                        QueueEmit();
+                        if (tab == _jobs) EmitJobs();
+                        return true;
+                    }
+                }
+                catch
+                {
+                    /* the page may have changed while the load check ran */
+                }
+                return false;
+            });
+            if (settled) return;
+        }
+    }
+
     private void ClearChallenge(Tab tab)
     {
         _challenges.Reset(tab.Id.ToString());
@@ -808,5 +849,6 @@ internal sealed class JobsBrowser
         public bool ChallengeLoop { get; set; }
         public bool WatchingStuck { get; set; }
         public int StuckCheck { get; set; }
+        public int LoadWatch { get; set; }
     }
 }

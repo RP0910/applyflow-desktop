@@ -381,7 +381,7 @@ internal sealed class Runner(
                 continue;
             }
             if (panel.Label is "Done" or "Open employer site")
-                return (Queue.Paused, string.IsNullOrWhiteSpace(panel.Hint) ? panel.Label : panel.Hint);
+                return (Queue.Paused, string.IsNullOrWhiteSpace(panel.Hint) || Queue.IsProgressReason(panel.Hint) ? panel.Label : panel.Hint);
             if (panel.Text.Contains("SKIPPED — Apply Now", StringComparison.OrdinalIgnoreCase))
                 return (Queue.Skipped, "Apply Now is not supported.");
             if (panel.Label.Contains("question", StringComparison.OrdinalIgnoreCase))
@@ -404,7 +404,7 @@ internal sealed class Runner(
 
     private static string PauseReason(PanelState panel)
     {
-        if (!string.IsNullOrWhiteSpace(panel.Hint) && panel.Hint != "Continue") return panel.Hint;
+        if (!string.IsNullOrWhiteSpace(panel.Hint) && panel.Hint != "Continue" && !Queue.IsProgressReason(panel.Hint)) return panel.Hint;
         if (panel.Text.Contains("question", StringComparison.OrdinalIgnoreCase)) return "A question needs your answer.";
         if (panel.Text.Contains("CAPTCHA", StringComparison.OrdinalIgnoreCase) || panel.Text.Contains("security check", StringComparison.OrdinalIgnoreCase))
             return "A security check needs you.";

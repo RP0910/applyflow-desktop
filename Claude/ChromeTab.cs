@@ -74,10 +74,15 @@ internal sealed class ChromeTab : IClaudeTab
         var before = Url;
         var sent = false;
         var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = false;
         void OnLoad(Exception? error)
         {
             if (error != null) loaded.TrySetException(error);
-            else if (sent && (reload || SamePage(url) || Url != before)) loaded.TrySetResult();
+            else
+            {
+                finished = true;
+                if (sent && (reload || SamePage(url) || Url != before)) loaded.TrySetResult();
+            }
         }
         async Task GoAsync()
         {
@@ -88,7 +93,8 @@ internal sealed class ChromeTab : IClaudeTab
                     if (attempt > 0) await Task.Delay(500);
                     var aborted = await NavigateAsync(url);
                     sent = true;
-                    if (!reload && SamePage(url)) loaded.TrySetResult();
+                    if (finished && (reload || SamePage(url) || Url != before)) loaded.TrySetResult();
+                    else if (await AlreadyLoadedAsync(url, before, reload)) loaded.TrySetResult();
                     if (!aborted) return;
                 }
             }
@@ -167,6 +173,22 @@ internal sealed class ChromeTab : IClaudeTab
     private bool IsMain(JsonObject e) => _world.MainFrame.Length == 0 || e["frameId"].AsString() is not { } frame || frame == _world.MainFrame;
 
     private bool SamePage(string url) => Url == url || ClaudeSite.SamePath(Url, url);
+
+    private async Task<bool> AlreadyLoadedAsync(string url, string before, bool reload)
+    {
+        try
+        {
+            var state = (await RunAsync("document.readyState")).AsString();
+            if (state is not "interactive" and not "complete") return false;
+            var href = (await RunAsync("location.href")).AsString() ?? Url;
+            if (!string.IsNullOrEmpty(href)) Url = href;
+            return reload || SamePage(url) || (!string.IsNullOrEmpty(href) && href != before && !href.Equals("about:blank", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private async Task SettleLoadsAsync()
     {

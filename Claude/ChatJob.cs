@@ -74,9 +74,9 @@ internal sealed class ChatSlots(Func<long> now)
     public void Clear() => _slots.Clear();
 }
 
-internal sealed record PageSnap(string Href, bool Composer, bool Stop, string Assistant, bool Fresh, string Model, bool Challenge, bool SignedOut, bool UsageLimited)
+internal sealed record PageSnap(string Href, bool Composer, bool Stop, string Assistant, bool Fresh, string Model, bool Challenge, bool SignedOut, bool UsageLimited, bool Unavailable = false)
 {
-    public bool SignedIn => Composer && !SignedOut && !Challenge && ClaudeSite.IsClaudeUrl(Href) && !OnSignInPage(Href);
+    public bool SignedIn => Composer && !SignedOut && !Challenge && !Unavailable && ClaudeSite.IsClaudeUrl(Href) && !OnSignInPage(Href);
 
     public static PageSnap Blank(string href) => new(href, false, false, "", false, "claude.ai", false, OnSignInPage(href), false);
 
@@ -87,7 +87,7 @@ internal sealed record PageSnap(string Href, bool Composer, bool Stop, string As
         return new PageSnap(
             r["href"].AsString() ?? href, Is("composer"), Is("stop"), r["assistant"].AsString() ?? "",
             Is("fresh"),
-            r["model"].AsString() is { Length: > 0 } model ? model : "claude.ai", Is("challenge"), Is("signedOut"), Is("usageLimited"));
+            r["model"].AsString() is { Length: > 0 } model ? model : "claude.ai", Is("challenge"), Is("signedOut"), Is("usageLimited"), Is("unavailable"));
     }
 
     public static bool OnSignInPage(string href) =>

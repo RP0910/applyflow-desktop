@@ -61,6 +61,11 @@
     :root { --af-rail: 220px; --af-panel: 440px; }
     .desktop { grid-template-columns: var(--af-rail) 1fr !important; }
     .apply-view { grid-template-columns: minmax(0, 1fr) var(--af-panel) !important; }
+    /* Extra injected pages are more .desktop grid items. Keep them in the content column
+       so Settings and the other screens are not pushed under the job browser. */
+    .desktop > #af-auto-view,
+    .desktop > #af-gpt-view { grid-column: 2; grid-row: 1 / -1; }
+    .desktop:not(.view-apply) > .apply-view { display: none !important; }
     .af-split {
       position: absolute; top: 0; bottom: 0; width: 10px; z-index: 20;
       cursor: col-resize; touch-action: none; background: transparent;
@@ -70,8 +75,22 @@
       background: transparent;
     }
     .af-split:hover::after, .af-split.is-dragging::after { background: var(--blue, #007595); }
-    .rail { position: relative; }
+    .rail {
+      position: relative; min-width: 0; overflow-x: hidden !important; overflow-y: auto;
+    }
+    .rail-item, .rail-find, .rail-claude, .rail-bottom, .rail-foot, .rail-brand {
+      min-width: 0; max-width: 100%; box-sizing: border-box;
+    }
+    .rail-find .hint, .rail-foot { overflow-wrap: anywhere; white-space: normal; }
+    .rail-brand .brand-logo { max-width: 100%; }
     .apply-panel { position: relative; }
+    .progress-line { align-items: flex-start; }
+    .progress-line__text {
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: unset !important;
+      overflow-wrap: anywhere;
+    }
     /* Keep the handles inside the menu and Apply panel. The job browser is a separate window over the pane,
        so a handle that sticks into that pane cannot be dragged. */
     .af-split-rail { right: 0; }

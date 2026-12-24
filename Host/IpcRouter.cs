@@ -5,13 +5,14 @@ using System.Windows;
 using ApplyFlow.Desktop.ApplyMind;
 using ApplyFlow.Desktop.AutoApply;
 using ApplyFlow.Desktop.Browser;
+using ApplyFlow.Desktop.Chat;
 using ApplyFlow.Desktop.Claude;
 using ApplyFlow.Desktop.DeepSeek;
 using ApplyFlow.Desktop.Data;
 
 namespace ApplyFlow.Desktop.Host;
 
-internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude, DeepSeekChat deepseek, AutoApply.Runner autoApply)
+internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude, DeepSeekChat deepseek, GptPool gptPool, AutoApply.Runner autoApply)
 {
     private const string Openable = @"\.(pdf|docx?|txt|md|json|csv)$";
     private const string FallbackSyncError = "ApplyMind could not store that answer. Your Screening Q&A answer was saved.";
@@ -147,14 +148,27 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "claudeChat.status": return claude.Status;
             case "claudeChat.open": claude.OpenLogin(); return null;
             case "claudeChat.signOut": await claude.SignOutAsync(); return null;
-            case "claudeChat.cancel": claude.Cancel(S(0)); return null;
-            case "claudeChat.complete": return await claude.CompleteAsync(O(0));
+            case "claudeChat.cancel":
+                if (gptPool.UsePool) gptPool.Cancel(S(0));
+                else claude.Cancel(S(0));
+                return null;
+            case "claudeChat.complete": return await gptPool.CompleteOrAsync(O(0), () => claude.CompleteAsync(O(0)));
 
             case "deepseekChat.status": return deepseek.Status;
             case "deepseekChat.open": deepseek.OpenLogin(); return null;
             case "deepseekChat.signOut": await deepseek.SignOutAsync(); return null;
-            case "deepseekChat.cancel": deepseek.Cancel(S(0)); return null;
-            case "deepseekChat.complete": return await deepseek.CompleteAsync(O(0));
+            case "deepseekChat.cancel":
+                if (gptPool.UsePool) gptPool.Cancel(S(0));
+                else deepseek.Cancel(S(0));
+                return null;
+            case "deepseekChat.complete": return await gptPool.CompleteOrAsync(O(0), () => deepseek.CompleteAsync(O(0)));
+
+            case "gptPool.status": return gptPool.Snapshot();
+            case "gptPool.save": return gptPool.Save(O(0));
+            case "gptPool.open": gptPool.Open(S(0)); return null;
+            case "gptPool.signOut": await gptPool.SignOutAsync(S(0)); return gptPool.Snapshot();
+            case "gptPool.complete": return await gptPool.CompleteAsync(O(0));
+            case "gptPool.cancel": gptPool.Cancel(S(0)); return null;
 
             case "autoApply.status": return autoApply.Status();
             case "autoApply.start": autoApply.Start(); return autoApply.Status();

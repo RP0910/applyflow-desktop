@@ -31,6 +31,33 @@ internal sealed class Queue(Func<Store> store)
         var now = JsonUtil.Now();
         Db.Exec("UPDATE auto_apply_jobs SET status = $q, updated_at = $t WHERE status = $r",
             ("$q", Queued), ("$t", now), ("$r", Running));
+        NormalizePausedReasons();
+    }
+
+    public void NormalizePausedReasons()
+    {
+        foreach (var job in List(Paused))
+        {
+            if (!IsProgressReason(job.Reason)) continue;
+            Mark(job.JobKey, Paused, "Stopped before this job finished.");
+        }
+    }
+
+    public static bool IsProgressReason(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) return false;
+        var text = reason.Trim();
+        if (text.EndsWith('…') || text.EndsWith("...")) return true;
+        if (text.Contains("company name research", StringComparison.OrdinalIgnoreCase)) return true;
+        return text.StartsWith("Starting ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Waiting ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Researching ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Generating ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Writing ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Opening ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Reading ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Tailoring ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Preparing ", StringComparison.OrdinalIgnoreCase);
     }
 
     public void UpsertFound(string jobKey, string? jobId, string url, string title, string company, string source)
@@ -131,6 +158,7 @@ internal sealed class Queue(Func<Store> store)
     public object Snapshot()
     {
         DropApplied();
+        NormalizePausedReasons();
         return new
         {
             queued = Count(Queued),

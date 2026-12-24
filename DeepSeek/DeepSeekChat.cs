@@ -224,13 +224,14 @@ internal sealed class DeepSeekChat
             open.Focus();
             return;
         }
+        var closeWhenReady = _userSignedOut || Status.State != "ready";
         _loginStarting = true;
-        Emit("connecting", SignIn, stamp: false);
+        if (closeWhenReady) Emit("connecting", SignIn, stamp: false);
         _ = Enqueue(() => Quietly(_worker is { IsClosed: false } tab ? tab.LoadAsync("about:blank", 5_000) : Task.CompletedTask));
-        _ = StartLoginAsync();
+        _ = StartLoginAsync(closeWhenReady);
     }
 
-    private async Task StartLoginAsync()
+    private async Task StartLoginAsync(bool closeWhenReady)
     {
         try
         {
@@ -245,7 +246,7 @@ internal sealed class DeepSeekChat
             if (!tab.IsClosed)
             {
                 _login = tab;
-                _ = WatchLoginAsync(tab);
+                _ = WatchLoginAsync(tab, closeWhenReady);
             }
             tab.OnClosed(() =>
             {
@@ -262,7 +263,7 @@ internal sealed class DeepSeekChat
         finally { _loginStarting = false; }
     }
 
-    private async Task WatchLoginAsync(IClaudeTab tab)
+    private async Task WatchLoginAsync(IClaudeTab tab, bool closeWhenReady)
     {
         while (!_disposed && !tab.IsClosed)
         {
@@ -272,12 +273,15 @@ internal sealed class DeepSeekChat
             if (_disposed || tab.IsClosed) return;
             if (page is not null && SignedIn(page))
             {
-                await Task.Delay(900);
-                if (_disposed || tab.IsClosed) return;
-                if (!SignedIn(await SnapAsync(tab))) continue;
+                if (closeWhenReady)
+                {
+                    await Task.Delay(900);
+                    if (_disposed || tab.IsClosed) return;
+                    if (!SignedIn(await SnapAsync(tab))) continue;
+                }
                 _userSignedOut = false;
                 Emit("ready", "Connected");
-                tab.Close();
+                if (closeWhenReady) tab.Close();
                 return;
             }
             Emit("connecting", page is { Challenge: true } ? Challenge : SignIn, stamp: false);

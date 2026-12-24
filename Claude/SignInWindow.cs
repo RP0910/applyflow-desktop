@@ -63,6 +63,7 @@ internal sealed class SignInWindow : IDisposable
         }
         if (generation != _generation) return false;
         await LayoutAsync();
+        QueueLayout();
         await FocusPageAsync();
         if (generation != _generation) return false;
         _watch.Start();
