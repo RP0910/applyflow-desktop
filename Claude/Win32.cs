@@ -3,15 +3,10 @@ using System.Text;
 
 namespace ApplyFlow.Desktop.Claude;
 
-/// <summary>
-/// Window calls on Chrome's windows. Ported from win32Embed.ts, which needed a PowerShell helper because Electron cannot call
-/// user32 itself. Use <see cref="RunAsync{T}"/>: a call to another program's window waits for that program.
-/// </summary>
 internal static class Win32
 {
     public sealed record WindowInfo(IntPtr Handle, int Left, int Top, int Width, int Height, string Title);
 
-    /// <summary>How much of Chrome's window is not the page: its own title bar and borders.</summary>
     public sealed record Inset(int Left, int Top, int Right, int Bottom);
 
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
@@ -43,7 +38,6 @@ internal static class Win32
         return found;
     }
 
-    /// <summary>Makes a top-level window a child of another window, without its frame.</summary>
     public static void Embed(IntPtr window, IntPtr parent)
     {
         const long caption = 0x00C00000, thickFrame = 0x00040000, popup = 0x80000000, child = 0x40000000;
@@ -60,14 +54,12 @@ internal static class Win32
 
     public static void ShowWithoutFocus(IntPtr window) => ShowWindow(window, 8);
 
-    /// <summary>Puts an embedded window above the other windows inside its parent.</summary>
     public static void Raise(IntPtr window)
     {
         const uint previousSibling = 3;
         if (GetWindow(window, previousSibling) != IntPtr.Zero) SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0, NoSize | NoMove | NoActivate);
     }
 
-    /// <summary>Null while Chrome has not drawn a page in this window yet.</summary>
     public static Inset? PageInset(IntPtr window)
     {
         if (!GetWindowRect(window, out var outer)) return null;
@@ -85,10 +77,6 @@ internal static class Win32
         return largest == 0 ? null : new Inset(page.Left - outer.Left, page.Top - outer.Top, outer.Right - page.Right, outer.Bottom - page.Bottom);
     }
 
-    /// <summary>
-    /// Gives an embedded window the keyboard while its host is in front. Windows does not move the focus into a window of
-    /// another program when it is clicked, so typing would go to the host.
-    /// </summary>
     public static void FocusEmbedded(IntPtr window)
     {
         const uint root = 2;
@@ -116,7 +104,6 @@ internal static class Win32
         ShowWindow(window, restore);
         SetWindowPos(window, topmost, 0, 0, 0, 0, NoSize | NoMove | showWindow);
         SetWindowPos(window, notTopmost, 0, 0, 0, 0, NoSize | NoMove | showWindow);
-        // Windows lets a program change the front window only after input. A tap of Alt counts as input.
         keybd_event(alt, 0, 0, UIntPtr.Zero);
         keybd_event(alt, 0, 2, UIntPtr.Zero);
         BringWindowToTop(window);
@@ -132,7 +119,6 @@ internal static class Win32
         ShowWindow(window, 4);
     }
 
-    /// <summary>Screen pixels of a window, or null when it is gone.</summary>
     public static WindowInfo? Bounds(IntPtr window)
     {
         if (window == IntPtr.Zero || !GetWindowRect(window, out var r)) return null;

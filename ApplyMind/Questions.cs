@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 
 namespace ApplyFlow.Desktop.ApplyMind;
 
-/// <summary>Question wording rules, ported from src/services/forms/questionMatch.ts and src/utils/text.ts.</summary>
 internal static class Questions
 {
     private static readonly string[][] SynonymGroups =
@@ -42,8 +41,6 @@ internal static class Questions
             "without into over under per via using use including include etc senior junior lead principal staff sr jr ii iii iv i").Split(' '),
     ];
 
-    // Built once. Training compares every question with every other one, and building about 80 patterns for each
-    // comparison froze the window for minutes with a few hundred saved answers.
     private static readonly (Regex Phrase, string Replacement)[] Synonyms = SynonymGroups
         .SelectMany(group => group.Select(phrase => (
             new Regex(@"\b" + Regex.Escape(phrase).Replace(@"\ ", @"\s+") + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
@@ -110,7 +107,6 @@ internal static class Questions
         return best;
     }
 
-    /// <summary>The option that means <paramref name="value"/>: the same text, then one containing the other, then the closest wording.</summary>
     public static string? MatchOption(IReadOnlyList<string> options, string value)
     {
         var v = value.Trim().ToLowerInvariant();
@@ -146,7 +142,6 @@ internal static class Questions
 
     private static string Normalize(string text)
     {
-        // JavaScript lower-cases İ to i plus a combining dot; .NET leaves it alone.
         var s = text.Replace("İ", "i\u0307").ToLowerInvariant().Replace('‘', '\'').Replace('’', '\'').Replace('“', '"').Replace('”', '"');
         return Spaces.Replace(NotWording.Replace(s, " "), " ").Trim();
     }
@@ -188,7 +183,6 @@ internal static class Questions
         return Numeric.IsMatch(trimmed.Replace(",", "")) ? "numeric" : "short_text";
     }
 
-    /// <summary>A general answer fits any job. A job-scoped answer fits only that same job.</summary>
     public static bool ContextsCompatible(string recordScope, string? recordPlatform, string? recordTitle, string? liveScope, string? livePlatform, string? liveTitle)
     {
         if (recordScope != "job") return true;
@@ -205,6 +199,30 @@ internal static class Questions
         var choice = control is "radio" or "select" or "combobox" or "checkbox";
         if (!choice || options.Count == 0) return value;
         var hits = options.Where(o => string.Equals(o.Trim(), value, StringComparison.OrdinalIgnoreCase)).ToList();
-        return hits.Count == 1 ? hits[0] : null;
+        if (hits.Count == 1) return hits[0];
+        if (hits.Count > 1) return null;
+        var wanted = OptionFamily(value);
+        if (wanted is null) return null;
+        var familyHits = options.Where(o => OptionFamily(o) == wanted).ToList();
+        return familyHits.Count == 1 ? familyHits[0] : null;
+    }
+
+    private static string? OptionFamily(string value)
+    {
+        var n = value.Trim().ToLowerInvariant();
+        if (n.Length == 0) return null;
+        if (n is "male" or "man" or "m") return "gender:male";
+        if (n is "female" or "woman" or "f") return "gender:female";
+        if (n is "prefer not to say" or "i don't wish to answer" or "i do not wish to answer" or "decline to self-identify" or "decline to self identify")
+            return "prefer-not";
+        if (n is "no" or "n" || n.StartsWith("no,") || n.StartsWith("no ")
+            || n.Contains("do not have a disability") || n.Contains("don't have a disability")
+            || n.Contains("not a protected veteran") || n.Contains("not a veteran"))
+            return "no";
+        if (n is "yes" or "y" || n.StartsWith("yes,") || n.StartsWith("yes ")
+            || (n.Contains("have a disability") && !n.Contains("do not") && !n.Contains("don't"))
+            || (n.Contains("protected veteran") && !n.Contains("not a protected veteran")))
+            return "yes";
+        return null;
     }
 }

@@ -8,7 +8,6 @@ namespace ApplyFlow.Desktop.Claude;
 
 internal sealed record ClaudeStatus(string State, string Detail, string? CheckedAt);
 
-/// <summary>What the screens get back. chatResume.ts in the renderer decides by <see cref="Code"/> whether to try again.</summary>
 internal sealed record ChatResult(
     bool Ok,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Text = null,
@@ -22,10 +21,6 @@ internal sealed record ChatResult(
     public static ChatResult Cancelled => Fail("cancelled", "Cancelled.");
 }
 
-/// <summary>
-/// Runs the chats on Claude.ai, one after another, and keeps track of the sign-in. Ported from electron/claude/claudeChat.ts.
-/// Everything happens on the window's thread. Security checks are left to the person.
-/// </summary>
 internal sealed class ClaudeChat
 {
     private const string Home = "https://claude.ai/";
@@ -33,7 +28,6 @@ internal sealed class ClaudeChat
     private const string Login = "https://claude.ai/login";
     private const int ChallengeGraceMs = 20_000;
     private const int ChallengePauseMs = 15 * 60_000;
-    /// <summary>How long a finished JSON reply may keep streaming before ApplyFlow presses Stop.</summary>
     private const int FinishWritingMs = 45_000;
     private const int OpenLimitMs = 60_000;
     private const string Challenge = "Claude.ai wants a quick security check. Click the Claude.ai indicator and finish it in the window that opens. ApplyFlow will not bypass it.";
@@ -52,7 +46,6 @@ internal sealed class ClaudeChat
     private readonly TimeProvider _time;
     private readonly HashSet<string> _cancelled = [];
     private readonly LoopDetector _loginChecks;
-    /// <summary>One Claude.ai chat per research title and one per resume title. Retries continue in the same chat.</summary>
     private readonly ChatSlots _slots;
     private IClaudeBrowser? _browser;
     private Task<IClaudeBrowser>? _launching;
@@ -60,18 +53,14 @@ internal sealed class ClaudeChat
     private IClaudeTab? _login;
     private IClaudeTab? _loopReported;
     private bool _loginStarting;
-    /// <summary>Set after Sign out, so the hidden tab is not sent to the login page (that page opens windows we then close).</summary>
     private bool _userSignedOut;
     private bool _disposed;
     private bool _composerDirty;
     private long? _lastLoad;
     private long? _challengeAt;
     private Task _tail = Task.CompletedTask;
-    /// <summary>The last step a job reached, so a failure says where it stopped.</summary>
     private string _jobStep = "";
 
-    /// <param name="pageApi">The script in Assets/claude-page.js that reads and fills the page.</param>
-    /// <param name="onChallengeLoop">Told when Claude.ai keeps showing its check. The argument closes the sign-in window.</param>
     public ClaudeChat(Action<ClaudeStatus> emit, Func<Task<IClaudeBrowser>> openBrowser, Diagnostics diagnostics, string pageApi, Action<Action>? onChallengeLoop = null, TimeProvider? time = null)
     {
         _emit = emit;
@@ -88,7 +77,6 @@ internal sealed class ClaudeChat
 
     public Task<object?> ReportAsync() => _browser?.ReportAsync() ?? Task.FromResult<object?>(null);
 
-    /// <summary>Checks the session a moment after the app started and then every 90 seconds.</summary>
     public async Task RunChecksAsync()
     {
         await Delay(2_500);
@@ -105,7 +93,6 @@ internal sealed class ClaudeChat
         return _browser?.CloseAsync() ?? Task.CompletedTask;
     }
 
-    // ---- Small helpers ---------------------------------------------------------------------------------
 
     private long Now() => _time.GetUtcNow().ToUnixTimeMilliseconds();
     private string Stamp() => JsonUtil.Iso(_time.GetUtcNow().UtcDateTime);
@@ -117,7 +104,6 @@ internal sealed class ClaudeChat
         if (!_disposed) _emit(Status);
     }
 
-    /// <summary>Jobs, checks and sign-out use the same hidden tab, so they run one at a time, in order.</summary>
     private async Task<T> Enqueue<T>(Func<Task<T>> work)
     {
         var before = _tail;
@@ -152,7 +138,6 @@ internal sealed class ClaudeChat
 
     private static string RedactChat(string url) => Regex.Replace(url, "/chat/[0-9a-f-]{36}", "/chat/…", RegexOptions.IgnoreCase);
 
-    // ---- The browser and its hidden tab ----------------------------------------------------------------
 
     private Task<IClaudeBrowser> GetBrowserAsync()
     {
@@ -170,7 +155,6 @@ internal sealed class ClaudeChat
     {
         try
         {
-            // Returns first, so _launching is set before this method can clear it.
             await Task.Yield();
             var browser = await _openBrowser();
             if (_disposed)
@@ -228,7 +212,6 @@ internal sealed class ClaudeChat
         }
     }
 
-    /// <summary>A page that stopped answering scripts is closed, so the next job or retry gets a fresh tab.</summary>
     private void RecycleWorker()
     {
         var stuck = _worker;
@@ -249,10 +232,6 @@ internal sealed class ClaudeChat
         if (_worker is { IsClosed: false } tab && ClaudeSite.IsClaudeUrl(tab.Url)) await ParkWorkerAsync();
     }
 
-    /// <summary>
-    /// Opens a claude.ai page. Its load event waits for every resource, so it can come minutes after the page is usable. A late
-    /// load is no failure while the tab is on that page: the caller then waits for the message box itself.
-    /// </summary>
     private async Task OpenPageAsync(ClaudeTabGuard tab, string url, int timeoutMs)
     {
         if (!ClaudeSite.SamePath(tab.Url, url)) await Quietly(tab.PrepareForNavigationAsync());
@@ -263,13 +242,10 @@ internal sealed class ClaudeChat
         catch (Exception e) when (e is not StuckException && !tab.OnChallengePage)
         {
             var at = tab.Url;
-            // Only when the tab really reached that page. A navigation that never happened leaves it on the previous chat, and
-            // a prompt sent there would land in the wrong conversation.
             var arrived = url == Home ? ClaudeSite.IsClaudeUrl(at) : ClaudeSite.SamePath(at, url);
             if (!arrived)
             {
                 if (!e.Message.Contains("time limit", StringComparison.OrdinalIgnoreCase)) throw;
-                // Trying again in this tab fails the same way, so the caller gets a fresh one.
                 _diagnostics.Record(Partition, "claude chat", "navigation-error", RedactChat(at),
                     $"Opening {RedactChat(url)} timed out; the tab stayed on {(at.Length == 0 ? "a blank page" : RedactChat(at))}, so it will be replaced");
                 throw new StuckException(e.Message);
@@ -278,14 +254,13 @@ internal sealed class ClaudeChat
         }
     }
 
-    // ---- Reading the page ------------------------------------------------------------------------------
 
     private async Task EnsureApiAsync(IClaudeTab tab)
     {
-        const string probe = "typeof globalThis.__afClaude===\"object\"&&typeof globalThis.__afClaude.snapshot===\"function\"&&typeof globalThis.__afClaude.selectModel===\"function\"";
+        const string probe = "typeof globalThis.__afClaude===\"object\"&&typeof globalThis.__afClaude.snapshot===\"function\"&&typeof globalThis.__afClaude.selectModel===\"function\"&&typeof globalThis.__afClaude.clearComposer===\"function\"";
         var ready = false;
         try { ready = (await tab.RunAsync(probe)).AsBool() == true; }
-        catch (Exception) { /* a new page; the script is installed below */ }
+        catch (Exception) { }
         if (!ready) await tab.RunAsync(_pageApi);
     }
 
@@ -317,10 +292,6 @@ internal sealed class ClaudeChat
         }
     }
 
-    /// <summary>
-    /// The conversation as Claude.ai's page loads it: the reply exactly as written and the prompt it answers. Changes to the
-    /// page layout and an earlier answer in a reused chat do not matter there.
-    /// </summary>
     private async Task<ApiReply> ReadApiAsync(IClaudeTab tab)
     {
         try
@@ -337,15 +308,12 @@ internal sealed class ClaudeChat
         }
     }
 
-    // ---- The session -----------------------------------------------------------------------------------
 
     private void ScheduleCheck() => _ = Enqueue(CheckStatusAsync);
 
     private async Task CheckStatusAsync()
     {
         if (_disposed || LoginOpen) return;
-        // A signed-out Claude.ai page opens account choosers. Those windows belong to the hidden tab, so ApplyFlow closes them
-        // as soon as they appear and the person never gets to sign in. It stays signed out until they use the sign-in window.
         if (_userSignedOut || Status.State == "signed_out") return;
         if (_challengeAt is { } at && Now() - at < ChallengePauseMs) return;
         var showWait = Status.State != "ready";
@@ -382,7 +350,6 @@ internal sealed class ClaudeChat
         }
         catch (Exception e)
         {
-            // A page held on Cloudflare's check never finishes loading. Say so instead of "time limit".
             if (_worker is { OnChallengePage: true })
             {
                 await NeedUserAsync();
@@ -400,7 +367,6 @@ internal sealed class ClaudeChat
         Emit("error", Challenge);
     }
 
-    /// <summary>Parks the hidden tab off the login page so it stops opening account windows.</summary>
     private async Task HoldSignedOutAsync()
     {
         _userSignedOut = true;
@@ -448,7 +414,6 @@ internal sealed class ClaudeChat
             {
                 if (_login == tab) _login = null;
                 if (_disposed) return;
-                // Closed without signing in: the status must not stay on "Finish signing in".
                 if (_userSignedOut && Status.State != "ready") Emit("signed_out", SignedOut);
                 ScheduleCheck();
             });
@@ -472,12 +437,10 @@ internal sealed class ClaudeChat
         {
             PageSnap? page = null;
             try { page = await ReadAuthAsync(tab, 4_000); }
-            catch (Exception) { /* between two pages */ }
+            catch (Exception) { }
             if (_disposed || tab.IsClosed) return;
             if (page != null && (page.SignedOut || PageSnap.OnSignInPage(page.Href))) sawSignedOut = true;
             var signedIn = page is { SignedIn: true };
-            // A page still showing the account that was just signed out is no new sign-in. Closing here made the window open and
-            // shut before the other account could be used.
             if (signedIn && switching && !sawSignedOut)
             {
                 if (!promptedLogin)
@@ -537,15 +500,12 @@ internal sealed class ClaudeChat
             catch (Exception e) { _diagnostics.Record(Partition, "settings", "session-reset", detail: $"Not completed: {e.Message}"); }
             _challengeAt = null;
             _slots.Clear();
-            // The hidden tab is left blank. Loading the login page there opens account windows, and ApplyFlow closes every window
-            // that tab opens, so the sign-in window flashes and a different account cannot sign in.
             await StepAsideAsync();
             RecycleWorker();
             Emit("signed_out", SignedOut);
         });
     }
 
-    // ---- Jobs ------------------------------------------------------------------------------------------
 
     public void Cancel(string requestId)
     {
@@ -603,8 +563,6 @@ internal sealed class ClaudeChat
                 return await SettleFailureAsync(reply);
             }
             _challengeAt = null;
-            // A short JSON reply (job titles) can be read while Claude.ai is still writing. Leaving a chat in the middle of a reply
-            // trips its "leave site?" guard, and the next job's page then never opens. The same goes for a rename still running.
             await FinishWritingAsync(tab, FinishWritingMs);
             await RenameChatAsync(tab, job.Title);
             await Quietly(tab.PrepareForNavigationAsync());
@@ -618,7 +576,6 @@ internal sealed class ClaudeChat
             {
                 RecycleWorker();
                 Emit("ready", "Connected");
-                // "input" is tried again by the caller, which then starts in a fresh tab.
                 return ChatResult.Fail("input", $"{e.Message} ApplyFlow is retrying in a fresh Claude.ai tab.");
             }
             Emit("error", e.Message);
@@ -635,12 +592,10 @@ internal sealed class ClaudeChat
     private ChatResult SessionNotReady() => Status.State switch
     {
         "signed_out" => ChatResult.Fail("signed_out", Status.Detail),
-        // A page that did not load or answer is worth another try. Only a security check needs the person.
         "error" when Status.Detail != Challenge => ChatResult.Fail("input", $"Claude.ai didn’t respond: {Status.Detail}"),
         _ => ChatResult.Fail("challenge", Status.Detail),
     };
 
-    /// <summary>Opens this job's chat, or a new one. Returns true for a chat that already has an answer in it.</summary>
     private async Task<bool> OpenChatAsync(ClaudeTabGuard tab, ChatJob job)
     {
         var saved = tab.OnChallengePage ? null : _slots.Find(job.SlotKey);
@@ -649,7 +604,6 @@ internal sealed class ClaudeChat
             Step($"Continuing {job.Words.Subject} chat on Claude.ai…");
             if (tab.Url != saved) await OpenPageAsync(tab, saved, 30_000);
         }
-        // Research may start in the empty chat the session check opened.
         else if (tab.OnChallengePage || job.Kind != ChatKind.Research || !ClaudeSite.SamePath(tab.Url, NewChat) || _composerDirty)
         {
             Step("Starting a new Claude.ai chat…");
@@ -657,6 +611,11 @@ internal sealed class ClaudeChat
         }
         _lastLoad = Now();
         _composerDirty = false;
+        if (saved == null)
+        {
+            await EnsureApiAsync(tab);
+            await Quietly(tab.RunAsync("globalThis.__afClaude.clearComposer && globalThis.__afClaude.clearComposer()", userGesture: true));
+        }
         return saved != null;
     }
 
@@ -677,7 +636,7 @@ internal sealed class ClaudeChat
                 continue;
             }
             challengeSince = null;
-            if (snap.UsageLimited) return ChatResult.Fail("limit", "Claude.ai reported a usage limit on this account.");
+            if (snap.UsageLimited) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
             if (snap.Composer && !snap.SignedOut && ClaudeSite.IsClaudeUrl(snap.Href)) return null;
             if (snap.SignedOut && ++signedOutPolls >= 3) return ChatResult.Fail("signed_out", "Claude.ai is signed out. Sign in from the sidebar indicator.");
             await Delay(400);
@@ -685,7 +644,6 @@ internal sealed class ClaudeChat
         return ChatResult.Fail("input", "Claude.ai did not show the message box. Sign in from the sidebar indicator and try again.");
     }
 
-    /// <summary>Selects the model, writes the prompt and presses Send. Returns the reason when one of them did not work.</summary>
     private async Task<ChatResult?> SendAsync(IClaudeTab tab, ChatJob job, bool reused)
     {
         if (!reused && job.Model is { } model)
@@ -698,20 +656,26 @@ internal sealed class ClaudeChat
         _composerDirty = true;
         Step($"Sending {job.Words.Request} to Claude.ai…");
         var inserted = await tab.RunAsync($"globalThis.__afPrompt = {JsonUtil.Stringify(job.Prompt)}; globalThis.__afClaude.insert()", userGesture: true);
-        if (inserted.AsBool() != true) return ChatResult.Fail("input", "Claude.ai did not accept the prompt in the message box.");
+        if (inserted.AsBool() != true)
+        {
+            var blocked = await SnapAsync(tab);
+            await Quietly(tab.RunAsync("globalThis.__afClaude.clearComposer && globalThis.__afClaude.clearComposer()", userGesture: true));
+            if (blocked.UsageLimited) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
+            return ChatResult.Fail("input", "Claude.ai did not accept the prompt in the message box.");
+        }
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (attempt > 0) await Delay(600);
             if ((await tab.RunAsync("globalThis.__afClaude.clickSend()", userGesture: true)).AsBool() == true) return null;
         }
+        var after = await SnapAsync(tab);
+        if (after.UsageLimited) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
         return ChatResult.Fail("input", "Claude.ai did not enable Send. Sign in again from the sidebar if the session expired.");
     }
 
     private async Task<ChatResult> WaitForReplyAsync(IClaudeTab tab, ChatJob job, string before, bool reused)
     {
         var deadline = Now() + job.TimeoutMs;
-        // In a reused chat the previous answer is still on screen. Its JSON only counts as the new reply once the page shows an
-        // answer after the newest prompt: Claude.ai often repeats the same research word for word.
         var stale = reused ? ClaudeReply.ParseJson(before, job.Prompt) : null;
         var prior = ClaudeReply.Flat(before);
         var saw = false;
@@ -737,7 +701,7 @@ internal sealed class ClaudeChat
             snap = await SnapAsync(tab);
             if (snap.Challenge) return ChatResult.Fail("challenge", Challenge);
             if (snap.SignedOut) return ChatResult.Fail("signed_out", "Claude.ai signed out while writing. Sign in again from the sidebar.");
-            if (snap.UsageLimited) return ChatResult.Fail("limit", "Claude.ai reported a usage limit on this account.");
+            if (snap.UsageLimited) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
             var body = ClaudeReply.Body(snap.Assistant, job.Prompt);
             if (snap.Stop || (body.Length > 0 ? body : ClaudeReply.Flat(snap.Assistant)) is { Length: >= 24 } text && text != prior) saw = true;
 
@@ -760,7 +724,6 @@ internal sealed class ClaudeChat
             var json = JsonOnPage();
             stable = json != null && json == lastJson ? stable + 1 : 0;
             lastJson = json;
-            // The same complete JSON several times in a row, so it is not a part of a longer one still being written.
             if (json != null && stable >= (snap.Stop ? 1 : 2)) return ChatResult.Answer(json, snap.Model);
             await Delay(700);
         }
@@ -776,7 +739,6 @@ internal sealed class ClaudeChat
             : "Claude.ai did not start a reply.");
     }
 
-    /// <summary>Waits for Claude.ai to stop writing, then presses Stop, so the tab can leave this chat.</summary>
     private async Task FinishWritingAsync(IClaudeTab tab, int maxMs)
     {
         var deadline = Now() + maxMs;
@@ -793,7 +755,7 @@ internal sealed class ClaudeChat
             await Delay(800);
         }
         catch (StuckException) { RecycleWorker(); }
-        catch (Exception) { /* the page is gone; the next job opens its own */ }
+        catch (Exception) { }
     }
 
     private async Task RenameChatAsync(IClaudeTab tab, string title)
@@ -809,7 +771,7 @@ internal sealed class ClaudeChat
                     if ((await tab.RunAsync($"globalThis.__afTitle = {JsonUtil.Stringify(title)}; globalThis.__afClaude.rename()", userGesture: true)).AsBool() == true) return;
                 }
             }
-            catch (Exception) { /* a chat without a title works too */ }
+            catch (Exception) { }
             await Delay(700);
         }
     }

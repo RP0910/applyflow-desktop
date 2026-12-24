@@ -2,12 +2,10 @@ using System.Text.RegularExpressions;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>Address rules, ported from browserPolicy.ts and src/services/platforms/dice/navigation.ts.</summary>
 internal static class Navigation
 {
     private const RegexOptions Flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    /// <summary>True for the site itself and its subdomains, not for a name that only ends the same way (evil-dice.com).</summary>
     public static bool IsHost(string host, string site) =>
         host.Equals(site, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + site, StringComparison.OrdinalIgnoreCase);
 
@@ -84,14 +82,12 @@ internal static class Navigation
         return "https://www.google.com/search?q=" + EncodeComponent(v);
     }
 
-    /// <summary>What was typed into the Jobs tab: a link, a site, or words to search for on Dice.</summary>
     public static string NormalizeJobs(string url)
     {
         if (IsWeb(url)) return url;
         return Regex.IsMatch(url, @"\.[A-Za-z0-9_]{2,}(/|$)") ? "https://" + url : "https://www.dice.com/jobs?q=" + EncodeComponent(url);
     }
 
-    /// <summary>Drops the query and fragment, which can hold tokens and personal data, before an address is logged.</summary>
     public static string RedactUrl(string url)
     {
         if (url.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return url[..Math.Min(40, url.Length)];
@@ -101,7 +97,6 @@ internal static class Navigation
         return u.GetLeftPart(UriPartial.Authority) + path;
     }
 
-    /// <summary>Like encodeURIComponent, which leaves ! ' ( ) * as they are.</summary>
     private static string EncodeComponent(string text) => Regex.Replace(Uri.EscapeDataString(text), "%2[1789A]", m => Uri.UnescapeDataString(m.Value));
 
     private static string? QueryValue(string query, string key)

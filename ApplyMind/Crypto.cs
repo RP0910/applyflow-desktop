@@ -10,7 +10,6 @@ internal static class Crypto
 {
     private static readonly byte[] Magic = "AMKEY1"u8.ToArray();
 
-    /// <summary>Property names are lower case (iv, tag, data) because the Electron app reads the same rows.</summary>
     public static string SealJson(byte[] key, object value) =>
         JsonUtil.Stringify(EncryptString(key, JsonUtil.Stringify(value)));
 
@@ -21,7 +20,6 @@ internal static class Crypto
         return JsonSerializer.Deserialize<T>(JsonUtil.WellFormed(DecryptString(key, sealedBlob)), JsonUtil.Options)!;
     }
 
-    /// <summary>A fact's value. A confirmed proposal is stored as {question, value}; a fact saved from a page is plain text.</summary>
     public static string OpenText(byte[] key, string blob)
     {
         var node = OpenJson<JsonNode>(key, blob);
@@ -82,7 +80,6 @@ internal static class Crypto
             }
         }
         var dek = RandomNumberGenerator.GetBytes(32);
-        // Base64 text, as the Electron app stores it.
         var wrapped = Dpapi.ProtectBytes(Encoding.UTF8.GetBytes(Convert.ToBase64String(dek)));
         var file = new byte[Magic.Length + wrapped.Length];
         Magic.CopyTo(file, 0);
@@ -91,7 +88,6 @@ internal static class Crypto
         return dek;
     }
 
-    /// <summary>The 32-byte key, stored as base64 text (Electron, and this app now) or as raw bytes (earlier C# builds).</summary>
     public static byte[] KeyFrom(byte[] unwrapped)
     {
         var key = unwrapped.Length == 32 ? unwrapped : Convert.FromBase64String(Encoding.UTF8.GetString(unwrapped));

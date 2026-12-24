@@ -17,7 +17,6 @@ public partial class App : System.Windows.Application
         if (e.Args.FirstOrDefault(a => a.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase)) is { } folder)
             Paths.SetDataDir(folder[DataDirArgument.Length..]);
 
-        // One ApplyFlow per data folder. A second start brings the first one to the front.
         var name = "ApplyFlow.Desktop." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Paths.DataDir.ToUpperInvariant())))[..16];
         _instance = new Mutex(true, name, out var isFirst);
         var focus = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Focus");
@@ -29,7 +28,6 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        // One failed event (a browser tab that just closed, a full disk) should be reported, not end the whole app.
         DispatcherUnhandledException += (_, error) =>
         {
             error.Handled = true;
@@ -46,6 +44,5 @@ public partial class App : System.Windows.Application
         window.Show();
     }
 
-    /// <summary>Windows only lets the program in front pass that right on. Without it the first window just blinks in the taskbar.</summary>
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
 }

@@ -161,7 +161,6 @@ internal static class Archive
             using var input = new MemoryStream(body);
             using var gzip = new GZipStream(input, CompressionMode.Decompress);
             using var output = new MemoryStream();
-            // Checked while it expands: a small damaged or hostile file must not fill the memory first.
             var chunk = new byte[1 << 20];
             for (int read; (read = gzip.Read(chunk)) > 0;)
             {
@@ -220,7 +219,6 @@ internal static class Archive
         return outList;
     }
 
-    // RFC 7914 scrypt, matching Node's crypto.scrypt defaults used by the Electron app.
     private static byte[] Scrypt(string password, byte[] salt, int n, int r, int p, int dkLen)
     {
         var pass = Encoding.UTF8.GetBytes(password);

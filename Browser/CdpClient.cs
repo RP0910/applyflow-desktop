@@ -5,10 +5,6 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>
-/// DevTools protocol of a running Chrome over its web socket. Messages are read and parsed in the background; replies and
-/// events arrive on the thread that connected (the window's thread), in the order Chrome sent them.
-/// </summary>
 internal sealed class CdpClient : ICdp, IDisposable
 {
     private readonly ClientWebSocket _ws = new();
@@ -18,7 +14,6 @@ internal sealed class CdpClient : ICdp, IDisposable
     private readonly Dictionary<int, TaskCompletionSource<JsonObject>> _pending = [];
     private readonly Dictionary<string, Action<JsonObject>> _handlers = [];
     private readonly Dictionary<string, Session> _sessions = [];
-    /// <summary>Events someone listens to. The rest (a busy page sends thousands) are dropped before they reach the window's thread.</summary>
     private readonly ConcurrentDictionary<string, bool> _wanted = new();
     private int _next;
 
@@ -47,7 +42,6 @@ internal sealed class CdpClient : ICdp, IDisposable
 
     public void On(string eventName, Action<JsonObject> handler) => Listen(_handlers, eventName, handler);
 
-    /// <summary>A page Chrome attached this connection to (Target.attachToTarget with flatten).</summary>
     public ICdp OpenSession(string sessionId) => _sessions[sessionId] = new Session(this, sessionId);
 
     public void CloseSession(string sessionId) => _sessions.Remove(sessionId);
@@ -69,7 +63,6 @@ internal sealed class CdpClient : ICdp, IDisposable
         if (sessionId != null) body["sessionId"] = sessionId;
         try
         {
-            // A web socket allows one send at a time.
             await _sending.WaitAsync();
             try { await _ws.SendAsync(System.Text.Encoding.UTF8.GetBytes(body.ToJson()), WebSocketMessageType.Text, true, _stop.Token); }
             finally { _sending.Release(); }
@@ -101,7 +94,7 @@ internal sealed class CdpClient : ICdp, IDisposable
                 _home.Post(_ => Handle(msg), null);
             }
         }
-        catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { /* Chrome closed, or Dispose */ }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
         _home.Post(_ => ShutDown(), null);
     }
 

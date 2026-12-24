@@ -5,8 +5,10 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using ApplyFlow.Desktop.ApplyMind;
+using ApplyFlow.Desktop.AutoApply;
 using ApplyFlow.Desktop.Browser;
 using ApplyFlow.Desktop.Claude;
+using ApplyFlow.Desktop.DeepSeek;
 using ApplyFlow.Desktop.Data;
 using ApplyFlow.Desktop.Host;
 using Microsoft.Web.WebView2.Core;
@@ -22,12 +24,14 @@ public partial class MainWindow : Window
     private readonly WebView2 _jobsView = new();
     private readonly Diagnostics _diagnostics = new();
     private readonly DispatcherTimer _reminders = new() { Interval = TimeSpan.FromMinutes(1) };
-    /// <summary>Replaced when a backup is restored, which happens on a background thread.</summary>
     private volatile Store? _store;
     private ApplyMind.Service? _mind;
     private Sync.Service? _sync;
     private JobsBrowser? _browser;
     private ClaudeChat? _claude;
+    private DeepSeekChat? _deepseek;
+    private AutoApply.Queue? _autoQueue;
+    private AutoApply.Runner? _autoApply;
     private IpcRouter? _ipc;
     private DiceInput? _input;
     private BrowserOverlay? _overlay;
@@ -35,7 +39,6 @@ public partial class MainWindow : Window
     private Rect _pane;
     private bool _paneVisible = true;
     private bool _jobsStarted;
-    /// <summary>The page the person last worked in. A click on the menu takes the focus away from it.</summary>
     private bool _editInJobs;
     private WinForms.NotifyIcon? _tray;
     private Action? _onNotificationClick;
@@ -59,7 +62,6 @@ public partial class MainWindow : Window
 
     private Store Db => _store ?? throw new InvalidOperationException("ApplyFlow is still starting.");
 
-    // ---- Starting --------------------------------------------------------------------------------------
 
     private async Task StartAsync()
     {
@@ -67,6 +69,8 @@ public partial class MainWindow : Window
         {
             RequireAsset(Path.Combine(Paths.RendererDir, "index.html"), "The ApplyFlow screens are missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "dice-page.js"), "The job-page helper is missing from the C# build output.");
+            RequireAsset(Path.Combine(Paths.AssetsDir, "deepseek-page.js"), "The DeepSeek Chat helper is missing from the C# build output.");
+            RequireAsset(Path.Combine(Paths.AssetsDir, "auto-apply.js"), "The Auto Apply screen helper is missing from the C# build output.");
             Directory.CreateDirectory(Paths.DataDir);
             _store = new Store(Path.Combine(Paths.DataDir, "applyflow.sqlite"));
             _mind = new ApplyMind.Service(() => Db, Path.Combine(Paths.DataDir, "applymind.key"));
@@ -84,7 +88,11 @@ public partial class MainWindow : Window
             await StartScreensAsync();
             await PrepareJobsAsync();
             StartClaude();
-            _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _claude!);
+            StartDeepSeek();
+            _autoQueue = new AutoApply.Queue(() => Db);
+            _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
+                (title, text) => Notify(title, text, FocusWindow));
+            _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _claude!, _deepseek!, _autoApply);
             UiView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 if (start.Error is null) return;
@@ -106,7 +114,6 @@ public partial class MainWindow : Window
         }
         catch (Exception e)
         {
-            // Closing the window while it starts also ends up here.
             if (!_quitting) await FailAsync(Paths.IsDevelopment ? e.ToString() : e.Message);
         }
     }
@@ -124,7 +131,6 @@ public partial class MainWindow : Window
 
     private sealed record KnowledgeStart(int HeldForReview, string LogLine, string? Error);
 
-    /// <summary>Copies saved screening answers into the knowledge store. A failure is shown in the window; the app still starts.</summary>
     private KnowledgeStart PrepareKnowledge()
     {
         string? Backup() => _sync!.BackupFor("before-applymind").Path;
@@ -140,7 +146,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>APPLYMIND_REPORT=file writes what the knowledge store holds and exits, for tests and support.</summary>
     private void WriteKnowledgeReport(string path, KnowledgeStart start) => File.WriteAllText(path, JsonUtil.Stringify(new
     {
         start.HeldForReview,
@@ -160,6 +165,7 @@ public partial class MainWindow : Window
         core.Settings.IsStatusBarEnabled = false;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "bridge.js")));
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "layout.js")));
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "auto-apply.js")));
         core.SetVirtualHostNameToFolderMapping(new Uri(UiOrigin).Host, Paths.RendererDir, CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += OnUiMessage;
         new AnthropicProxy(core, UiOrigin).Attach();
@@ -173,7 +179,6 @@ public partial class MainWindow : Window
         };
     }
 
-    // ---- Messages between the screens and the app ------------------------------------------------------
 
     private async void OnUiMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -192,7 +197,6 @@ public partial class MainWindow : Window
         Post(reply);
     }
 
-    /// <summary>Safe from any thread. It does not wait, because the caller may hold the database.</summary>
     public void Emit(string eventName, object? payload)
     {
         var message = JsonUtil.Stringify(new { kind = "event", @event = eventName, payload });
@@ -207,7 +211,6 @@ public partial class MainWindow : Window
 
     private void ShowView(string view) => Emit("app:navigate", new { view });
 
-    // ---- The job browser -------------------------------------------------------------------------------
 
     private async Task PrepareJobsAsync()
     {
@@ -217,7 +220,6 @@ public partial class MainWindow : Window
         _overlay.PreviewKeyDown += OnPreviewKeyDown;
         _overlay.Activated += (_, _) => _editInJobs = true;
         _overlay.DpiChanged += (_, _) => Dispatcher.BeginInvoke(SyncOverlay);
-        // Alt+F4 there means the app, not the pane.
         _overlay.Closing += (_, e) =>
         {
             if (_quitting) return;
@@ -238,7 +240,6 @@ public partial class MainWindow : Window
         if (Navigation.IsDiceSearchUrl(url) && url != LastSearch()) Db.KvSet(Paths.LastSearchKey, url);
     }
 
-    /// <summary>Where the screens leave room for the job pages, in the page's own pixels.</summary>
     public void SetBrowserBounds(JsonObject b)
     {
         _pane = new Rect(b["x"].AsNumber() ?? 0, b["y"].AsNumber() ?? 0, Math.Max(0, b["width"].AsNumber() ?? 0), Math.Max(0, b["height"].AsNumber() ?? 0));
@@ -255,12 +256,22 @@ public partial class MainWindow : Window
     private void SyncOverlay()
     {
         if (_overlay is null || _cleanedUp) return;
-        if (!_paneVisible || !IsVisible || WindowState == WindowState.Minimized || _pane.Width <= 2 || _pane.Height <= 2 || PresentationSource.FromVisual(UiView) is null)
+        if (_autoApply?.Running == true)
+        {
+            if (!_jobsStarted && _jobsEnvironment != null) _ = StartJobsAsync(_jobsEnvironment);
+            _browser?.SetVisible(true);
+            if (!IsVisible || WindowState == WindowState.Minimized || !_paneVisible || _pane.Width <= 2 || _pane.Height <= 2)
+            {
+                _overlay.ParkOffscreen();
+                _browser?.FitActive();
+                return;
+            }
+        }
+        else if (!_paneVisible || !IsVisible || WindowState == WindowState.Minimized || _pane.Width <= 2 || _pane.Height <= 2 || PresentationSource.FromVisual(UiView) is null)
         {
             _overlay.Park();
             return;
         }
-        // Page pixels follow the zoom of the screens. PointToScreen adds the scaling of the monitor.
         var zoom = UiView.ZoomFactor > 0 ? UiView.ZoomFactor : 1;
         _overlay.Place(
             UiView.PointToScreen(new System.Windows.Point(_pane.Left * zoom, _pane.Top * zoom)),
@@ -269,7 +280,6 @@ public partial class MainWindow : Window
         if (!_jobsStarted && _jobsEnvironment != null) _ = StartJobsAsync(_jobsEnvironment);
     }
 
-    /// <summary>A WebView2 needs a visible window, so the jobs page starts when its pane is first shown.</summary>
     private async Task StartJobsAsync(CoreWebView2Environment environment)
     {
         _jobsStarted = true;
@@ -285,7 +295,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---- Claude.ai -------------------------------------------------------------------------------------
 
     private void StartClaude()
     {
@@ -304,6 +313,37 @@ public partial class MainWindow : Window
         {
             _diagnostics.Record(ChromeHost.PartitionName, "claude chrome", "navigation-error", detail: $"Google Chrome unavailable, using the built-in browser: {e.Message}");
             return new WebViewHost(Path.Combine(Paths.DataDir, "webview-claude"), () => IsVisible ? this : null, _diagnostics);
+        }
+    }
+
+
+    private void StartDeepSeek()
+    {
+        _deepseek = new DeepSeekChat(status => Emit("deepseekChat:status", status), OpenDeepSeekBrowserAsync, _diagnostics,
+            File.ReadAllText(Path.Combine(Paths.AssetsDir, "deepseek-page.js")));
+        _ = _deepseek.RunChecksAsync();
+    }
+
+    private async Task<IClaudeBrowser> OpenDeepSeekBrowserAsync()
+    {
+        try
+        {
+            return await ChromeHost.LaunchAsync(new ChromeHost.Options(
+                Path.Combine(Paths.DataDir, "deepseek-chrome"), () => this, _diagnostics,
+                Partition: "chrome:applyflow-deepseek",
+                AppTitle: "DeepSeek Chat",
+                WorldName: "applyflow-deepseek",
+                SiteHost: "deepseek.com",
+                SignInTitle: "Sign in to DeepSeek Chat",
+                SignInHint: "ApplyFlow writes your resumes with your DeepSeek Chat account. Finish signing in and any security check below; ApplyFlow never completes them for you.",
+                WorkerSites: DeepSeekSite.WorkerSites,
+                ResetSites: DeepSeekSite.ResetSites));
+        }
+        catch (Exception e)
+        {
+            _diagnostics.Record("chrome:applyflow-deepseek", "deepseek chrome", "navigation-error", detail: $"Google Chrome unavailable, using the built-in browser: {e.Message}");
+            return new WebViewHost(Path.Combine(Paths.DataDir, "webview-deepseek"), () => IsVisible ? this : null, _diagnostics,
+                "persist:applyflow-deepseek", "DeepSeek Chat", "applyflow-deepseek", DeepSeekSite.WorkerAllowed);
         }
     }
 
@@ -332,7 +372,6 @@ public partial class MainWindow : Window
         ShowView("settings");
     }
 
-    // ---- Reminders and the tray ------------------------------------------------------------------------
 
     private async Task CheckRemindersSoonAsync()
     {
@@ -348,7 +387,6 @@ public partial class MainWindow : Window
         if (due.Count == 0) return;
         foreach (var (id, _) in due) all.Remove(id);
         Db.KvSet(Paths.RemindersKey, all);
-        // Windows shows one notification per tray icon, so several reminders share it.
         Notify(due.Count == 1 ? "Follow-up due" : $"{due.Count} follow-ups due", string.Join("\n", due.Select(d => d.Label)), () =>
         {
             FocusWindow();
@@ -367,6 +405,9 @@ public partial class MainWindow : Window
     {
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add("Open ApplyFlow", null, (_, _) => FocusWindow());
+        menu.Items.Add("Start Jobright Auto Apply", null, (_, _) => StartAutoApply());
+        menu.Items.Add("Retry paused jobs", null, (_, _) => RetryPausedJobs());
+        menu.Items.Add("Stop Auto Apply", null, (_, _) => _autoApply?.Stop());
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Quit ApplyFlow", null, async (_, _) => await QuitAsync());
         _tray = new WinForms.NotifyIcon
@@ -387,7 +428,6 @@ public partial class MainWindow : Window
     {
         if (_quitting) return;
         Show();
-        // Restore, not "Normal": a window that was maximized before it was minimized is maximized again.
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
     }
@@ -410,35 +450,72 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    // ---- Closing ---------------------------------------------------------------------------------------
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        // Without the tray icon (the app did not finish starting) a hidden window could not be opened again.
         if (_quitting || _tray is null) return;
         e.Cancel = true;
         Hide();
+        SyncOverlay();
         if (Db.KvGet(Paths.TrayHintKey) is not null) return;
         Db.KvSet(Paths.TrayHintKey, true);
         Notify("ApplyFlow is still running", "ApplyFlow is still running in the system tray (click ^ next to the clock if you don't see it). Click its icon to open it again; right-click it to quit.", FocusWindow);
+    }
+
+    private void StartAutoApply()
+    {
+        if (_autoApply is null) return;
+        ShowView("apply");
+        _autoApply.Start();
+        SyncOverlay();
+        Notify("Auto Apply started", "ApplyFlow is applying Jobright Autofill jobs. Blocked jobs stay paused and the next job continues.", FocusWindow);
+    }
+
+    private void RetryPausedJobs()
+    {
+        if (_autoApply is null || _autoQueue is null) return;
+        var paused = _autoQueue.Count(AutoApply.Queue.Paused);
+        if (paused == 0)
+        {
+            Notify("No paused jobs", "There are no paused Jobright jobs to try again.", FocusWindow);
+            return;
+        }
+        ShowView("apply");
+        _autoApply.RetryPaused();
+        SyncOverlay();
+        Notify("Retrying paused jobs", $"{paused} paused job(s) are back in the Auto Apply queue.", FocusWindow);
+    }
+
+    private async Task EnsureAutoApplyReadyAsync()
+    {
+        if (_browser is null || _jobsEnvironment is null)
+            throw new InvalidOperationException("The job browser is still starting.");
+        if (!_jobsStarted) await StartJobsAsync(_jobsEnvironment);
+        var start = Environment.TickCount64;
+        while (!_browser.JobsStarted || !_browser.JobsReady)
+        {
+            if (Environment.TickCount64 - start > 45_000)
+                throw new InvalidOperationException("The job browser did not finish starting.");
+            await Task.Delay(200);
+        }
     }
 
     private async Task QuitAsync()
     {
         if (_quitting) return;
         _quitting = true;
+        _autoApply?.Stop();
         Hide();
         if (_tray != null) _tray.Visible = false;
         try
         {
-            // Chrome saves the Claude.ai session while it closes.
             if (_claude != null) await _claude.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            if (_deepseek != null) await _deepseek.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
         }
-        catch (Exception) { /* quitting must not wait for it */ }
+        catch (Exception) { }
         CleanUp();
     }
 
-    /// <summary>Also runs when Windows shuts down, or when the window is closed before the app finished starting.</summary>
     private void CleanUp()
     {
         if (_cleanedUp) return;
@@ -447,6 +524,7 @@ public partial class MainWindow : Window
         _reminders.Stop();
         if (PresentationSource.FromVisual(this) is HwndSource source) UnregisterHotKey(source.Handle, HotkeyId);
         _ = _claude?.CloseAsync();
+        _ = _deepseek?.CloseAsync();
         _overlay?.Close();
         _jobsView.Dispose();
         UiView.Dispose();
@@ -456,9 +534,7 @@ public partial class MainWindow : Window
         System.Windows.Application.Current.Shutdown();
     }
 
-    // ---- Menu and keys ---------------------------------------------------------------------------------
 
-    /// <summary>Also gets the keys pressed in the job pages, which are in a window of their own.</summary>
     private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         var action = Keyboard.Modifiers switch
@@ -502,7 +578,6 @@ public partial class MainWindow : Window
         _browser?.OpenTab(null);
     }
 
-    /// <summary>One step in (1) or out (-1), as in Electron and Chrome, or back to 100% (0).</summary>
     private void Zoom(int direction)
     {
         UiView.ZoomFactor = direction == 0 ? 1 : Math.Clamp(UiView.ZoomFactor * Math.Pow(1.2, direction / 2.0), 0.5, 3);
@@ -521,7 +596,6 @@ public partial class MainWindow : Window
             return;
         }
         _beforeFullScreen = (WindowStyle, WindowState, ResizeMode);
-        // A window that is already maximized keeps its size and leaves the taskbar visible, so it goes through Normal.
         WindowState = WindowState.Normal;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -538,7 +612,7 @@ public partial class MainWindow : Window
         {
             await new WebViewCdp(core).Send("Input.dispatchKeyEvent", new JsonObject { ["type"] = "rawKeyDown", ["commands"] = new JsonArray((string)((FrameworkElement)sender).Tag) });
         }
-        catch (Exception) { /* the page is loading; there is nothing to edit */ }
+        catch (Exception) { }
     }
 
     private void OpenDataFolder(object sender, RoutedEventArgs e) => Shell.Open(Paths.DataDir);

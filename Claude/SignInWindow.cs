@@ -9,38 +9,39 @@ using ApplyFlow.Desktop.Browser;
 
 namespace ApplyFlow.Desktop.Claude;
 
-/// <summary>
-/// ApplyFlow's sign-in window: a header that says what is asked and which site is open, and Chrome's own Claude.ai page below.
-/// The person signs in and answers any security check there; ApplyFlow does not. Ported from claudeSignInWindow.ts.
-/// </summary>
 internal sealed class SignInWindow : IDisposable
 {
     private readonly Func<Window?> _owner;
     private readonly IntPtr _page;
     private readonly Func<string> _currentUrl;
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(800) };
-    private readonly TextBlock _address = new() { Text = "claude.ai", TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly string _siteHost;
+    private readonly string _signInTitle;
+    private readonly string _signInHint;
+    private readonly TextBlock _address;
     private readonly ChildFrame _frame = new();
     private Window? _window;
     private Action? _onUserClose;
     private Win32.Inset? _inset;
     private bool _embedded;
     private bool _disposed;
-    /// <summary>Goes up when the window is hidden, so an OpenAsync still in progress cannot show it again.</summary>
     private int _generation;
     private int _layoutPass;
     private (int Width, int Height) _laidOut;
     private readonly SemaphoreSlim _layoutLock = new(1, 1);
 
-    public SignInWindow(Func<Window?> owner, IntPtr page, Func<string> currentUrl)
+    public SignInWindow(Func<Window?> owner, IntPtr page, Func<string> currentUrl, string siteHost = "claude.ai", string signInTitle = "Sign in to Claude.ai", string signInHint = "ApplyFlow writes your resumes with your Claude.ai account. Finish signing in and any security check below; ApplyFlow never completes them for you.")
     {
         _owner = owner;
         _page = page;
         _currentUrl = currentUrl;
+        _siteHost = siteHost;
+        _signInTitle = signInTitle;
+        _signInHint = signInHint;
+        _address = new() { Text = siteHost, TextTrimming = TextTrimming.CharacterEllipsis };
         _watch.Tick += async (_, _) => await WatchAsync();
     }
 
-    /// <summary>False when Chrome's page could not be placed in the window. The window is then not shown.</summary>
     public async Task<bool> OpenAsync(Action onUserClose)
     {
         var generation = ++_generation;
@@ -120,10 +121,10 @@ internal sealed class SignInWindow : IDisposable
         {
             Children =
             {
-                new TextBlock { Text = "Sign in to Claude.ai", FontWeight = FontWeights.SemiBold, FontSize = 14 },
+                new TextBlock { Text = _signInTitle, FontWeight = FontWeights.SemiBold, FontSize = 14 },
                 new TextBlock
                 {
-                    Text = "ApplyFlow writes your resumes with your Claude.ai account. Finish signing in and any security check below; ApplyFlow never completes them for you.",
+                    Text = _signInHint,
                     FontSize = 12,
                     Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x52, 0x52, 0x5B)),
                     TextTrimming = TextTrimming.CharacterEllipsis,
@@ -135,7 +136,7 @@ internal sealed class SignInWindow : IDisposable
 
         var window = new Window
         {
-            Title = "ApplyFlow — Sign in to Claude.ai",
+            Title = "ApplyFlow — " + _signInTitle,
             Width = 1100,
             Height = 860,
             MinWidth = 640,
@@ -151,14 +152,12 @@ internal sealed class SignInWindow : IDisposable
         window.DpiChanged += (_, _) => QueueLayout();
         window.Activated += async (_, _) =>
         {
-            // The window's own controls get the focus first. Hand it to the page so typing works.
             await Task.Delay(30);
             await FocusPageAsync();
         };
         window.Closing += (_, e) =>
         {
             if (_disposed) return;
-            // Closing would destroy Chrome's page with it. It is hidden and used again.
             e.Cancel = true;
             var closed = _onUserClose;
             Hide();
@@ -176,10 +175,6 @@ internal sealed class SignInWindow : IDisposable
 
     private bool Shown => _embedded && _window is { IsVisible: true, WindowState: not WindowState.Minimized };
 
-    /// <summary>
-    /// Maximize and restore change the WPF size before the native host has caught up. Layout now, then again after
-    /// the next render so Chrome's page fills the frame instead of leaving the old rectangle.
-    /// </summary>
     private void QueueLayout()
     {
         var pass = ++_layoutPass;
@@ -198,7 +193,6 @@ internal sealed class SignInWindow : IDisposable
         await LayoutAsync();
     }
 
-    /// <summary>Sizes Chrome's window so that its page fills the frame and its title bar and borders are cut off.</summary>
     private async Task LayoutAsync()
     {
         await _layoutLock.WaitAsync();
@@ -235,7 +229,7 @@ internal sealed class SignInWindow : IDisposable
     private async Task WatchAsync()
     {
         if (!Shown) return;
-        _address.Text = Uri.TryCreate(_currentUrl(), UriKind.Absolute, out var u) && u.Scheme == "https" ? u.Host : "claude.ai";
+        _address.Text = Uri.TryCreate(_currentUrl(), UriKind.Absolute, out var u) && u.Scheme == "https" ? u.Host : _siteHost;
         var size = _frame.PixelSize();
         var now = await Win32.RunAsync(() => Win32.PageInset(_page));
         if ((now != null && now != _inset) || size != _laidOut)
@@ -251,13 +245,12 @@ internal sealed class SignInWindow : IDisposable
         if (Shown) await Win32.RunAsync(() => Win32.FocusEmbedded(_page));
     }
 
-    /// <summary>An empty native window inside the WPF window, for Chrome's window to live in.</summary>
     private sealed class ChildFrame : HwndHost
     {
         protected override HandleRef BuildWindowCore(HandleRef parent)
         {
             const int child = 0x40000000, visible = 0x10000000, clipChildren = 0x02000000, center = 0x1, centerImage = 0x200;
-            var handle = CreateWindowEx(0, "static", "Opening Claude.ai…", child | visible | clipChildren | center | centerImage, 0, 0, 0, 0, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var handle = CreateWindowEx(0, "static", "Opening the sign-in page…", child | visible | clipChildren | center | centerImage, 0, 0, 0, 0, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             return handle == IntPtr.Zero ? throw new Win32Exception(Marshal.GetLastWin32Error()) : new HandleRef(this, handle);
         }
 
@@ -268,7 +261,6 @@ internal sealed class SignInWindow : IDisposable
             var dpi = VisualTreeHelper.GetDpi(this);
             var width = Math.Max(0, (int)Math.Round(ActualWidth * dpi.DpiScaleX));
             var height = Math.Max(0, (int)Math.Round(ActualHeight * dpi.DpiScaleY));
-            // WPF's size is the frame the page must fill. The native host can still have the previous size after maximize or restore.
             if (width > 1 && height > 1) return (width, height);
             return Handle != IntPtr.Zero && GetClientRect(Handle, out var r) ? (r.Right, r.Bottom) : (0, 0);
         }

@@ -9,7 +9,6 @@ internal sealed class Store : IDisposable
 {
     public const int SchemaVersion = 2;
     private readonly SqliteConnection _db;
-    /// <summary>One connection is shared by the window and by background work (export, import, training). A transaction holds this for its whole length.</summary>
     private readonly object _gate = new();
 
     public Store(string path)
@@ -24,10 +23,6 @@ internal sealed class Store : IDisposable
 
     public string Path { get; }
 
-    /// <summary>
-    /// Pooling is off on purpose. A pooled connection keeps the file open after Dispose, and Windows then refuses to replace
-    /// the database, so restoring a backup could never work.
-    /// </summary>
     public static string ConnectionString(string path, bool readOnly = false) => new SqliteConnectionStringBuilder
     {
         DataSource = path,
@@ -509,7 +504,6 @@ internal sealed class Store : IDisposable
             }
             catch
             {
-                /* FTS query can fail on unusual input */
             }
         }
 
@@ -613,7 +607,7 @@ internal sealed class Store : IDisposable
             }
             catch
             {
-                try { Exec("ROLLBACK"); } catch { /* ignore */ }
+                try { Exec("ROLLBACK"); } catch { }
                 throw;
             }
         }
@@ -665,6 +659,9 @@ internal sealed class Store : IDisposable
       CREATE TABLE IF NOT EXISTS sync_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL, ok INTEGER NOT NULL,
         file TEXT, peer TEXT, summary TEXT, log_path TEXT, error TEXT);
+      CREATE TABLE IF NOT EXISTS auto_apply_jobs (
+        job_key TEXT PRIMARY KEY, job_id TEXT, url TEXT NOT NULL, title TEXT, company TEXT,
+        status TEXT NOT NULL, reason TEXT, source TEXT, created_at TEXT, updated_at TEXT);
     ");
         AddColumn("applications", "sync_clock", "TEXT");
         AddColumn("applications", "synced_at", "TEXT");
@@ -767,7 +764,6 @@ internal sealed class Store : IDisposable
         foreach (var key in new[] { "jobId", "salary", "matchScore", "tailoredScore", "resumeFileName", "coverLetterFileName", "dateApplied", "followUpDate", "folderPath" })
             if (!r.ContainsKey(key)) r[key] = null;
         foreach (var key in new[] { "jobUrl", "title", "company", "location" }) r[key] ??= "";
-        // Older exports can hold a string or null where a list belongs. Anything that is not a list becomes an empty one.
         foreach (var key in new[] { "technologies", "keywords", "missingQualifications", "notes", "files", "stageHistory" })
             if (r[key] is not JsonArray) r[key] = new JsonArray();
         r["remoteStatus"] ??= "unknown";

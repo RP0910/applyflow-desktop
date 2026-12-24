@@ -4,7 +4,6 @@ using Microsoft.Web.WebView2.Core;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>DevTools protocol of a WebView2. Use it on the window's thread only, like the WebView2 itself.</summary>
 internal sealed class WebViewCdp(CoreWebView2 core) : ICdp
 {
     public async Task<JsonObject> Send(string method, JsonObject? args = null) =>

@@ -67,7 +67,7 @@
       window.chrome.webview.postMessage({ kind: 'invoke', id, method, args: encode(args) });
     }),
     on: (event, cb) => {
-      const allowed = new Set(['dice:event', 'dice:state', 'browser:tabs', 'app:navigate', 'claudeChat:status', 'sync:progress', 'applymind:sync-error']);
+      const allowed = new Set(['dice:event', 'dice:state', 'browser:tabs', 'app:navigate', 'claudeChat:status', 'deepseekChat:status', 'sync:progress', 'applymind:sync-error', 'autoApply:status']);
       if (!allowed.has(event)) throw new Error(`Unknown event ${event}`);
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event).add(cb);

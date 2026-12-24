@@ -5,15 +5,10 @@ using Microsoft.Web.WebView2.Core;
 
 namespace ApplyFlow.Desktop.Host;
 
-/// <summary>
-/// Sends the screens' requests to api.anthropic.com from the app and lets the page read the answer, headers included. The
-/// Electron version changed the headers of the answer instead, which WebView2 does not offer.
-/// </summary>
 internal sealed class AnthropicProxy(CoreWebView2 core, string origin)
 {
     private const string Api = "https://api.anthropic.com/*";
 
-    /// <summary>One client for the whole run. A resume can take minutes, so the time limit is the caller's (it cancels its fetch).</summary>
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         AutomaticDecompression = DecompressionMethods.All,
@@ -22,10 +17,8 @@ internal sealed class AnthropicProxy(CoreWebView2 core, string origin)
     })
     { Timeout = Timeout.InfiniteTimeSpan };
 
-    /// <summary>Set by HttpClient itself. Accept-Encoding from the page would switch its own unpacking off.</summary>
     private static readonly HashSet<string> NotForwarded = new(StringComparer.OrdinalIgnoreCase) { "Host", "Connection", "Content-Length", "Accept-Encoding", "Cookie" };
 
-    /// <summary>Describe the connection or the packed body, neither of which the page gets.</summary>
     private static readonly HashSet<string> NotReturned = new(StringComparer.OrdinalIgnoreCase)
     {
         "Connection", "Keep-Alive", "Transfer-Encoding", "Upgrade", "Trailer", "Content-Length", "Content-Encoding", "Set-Cookie",
@@ -62,7 +55,6 @@ internal sealed class AnthropicProxy(CoreWebView2 core, string origin)
         using var outgoing = new HttpRequestMessage(new HttpMethod(request.Method), request.Uri);
         if (request.Content != null)
         {
-            // Read here: the browser's stream belongs to this thread.
             var body = new MemoryStream();
             request.Content.CopyTo(body);
             outgoing.Content = new ByteArrayContent(body.ToArray());

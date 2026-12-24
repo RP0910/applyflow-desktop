@@ -3,19 +3,19 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Windows;
 using ApplyFlow.Desktop.ApplyMind;
+using ApplyFlow.Desktop.AutoApply;
 using ApplyFlow.Desktop.Browser;
 using ApplyFlow.Desktop.Claude;
+using ApplyFlow.Desktop.DeepSeek;
 using ApplyFlow.Desktop.Data;
 
 namespace ApplyFlow.Desktop.Host;
 
-/// <summary>What the screens can ask the app to do. The names are the BridgeMethod names of src/platform/bridge.ts.</summary>
-internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude)
+internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude, DeepSeekChat deepseek, AutoApply.Runner autoApply)
 {
     private const string Openable = @"\.(pdf|docx?|txt|md|json|csv)$";
     private const string FallbackSyncError = "ApplyMind could not store that answer. Your Screening Q&A answer was saved.";
     private readonly HashSet<string> _pickedFolders = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>.applyflow files the person picked or saved in this session. Only these can be inspected or shown.</summary>
     private readonly HashSet<string> _syncFiles = new(StringComparer.OrdinalIgnoreCase);
 
     private Store Db => store();
@@ -45,7 +45,6 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "profile.get": return Db.GetProfile();
             case "profile.save": return await SaveProfileAsync(O(0));
 
-            // The knowledge store decrypts, compares and trains. That can take a moment, so it stays off the window's thread.
             case "applymind.status": return await Task.Run(mind.Status);
             case "applymind.proposals": return await Task.Run(mind.Proposals);
             case "applymind.exact": return await Task.Run(() => mind.Exact(O(0)));
@@ -72,7 +71,12 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "applications.list": return Db.ListApplications();
             case "applications.get": return Db.GetApplication(S(0));
             case "applications.byJobKey": return Db.ApplicationsByJobKey(S(0));
-            case "applications.save": return Db.SaveApplication(O(0));
+            case "applications.save":
+            {
+                var saved = Db.SaveApplication(O(0));
+                autoApply.NoteApplication(O(0));
+                return saved;
+            }
             case "applications.delete": Db.DeleteApplication(S(0)); return null;
             case "applications.import": return Db.ImportApplications(L(0));
             case "search.query": return Db.Search(S(0), A(1).AsInt(50));
@@ -145,15 +149,26 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "claudeChat.signOut": await claude.SignOutAsync(); return null;
             case "claudeChat.cancel": claude.Cancel(S(0)); return null;
             case "claudeChat.complete": return await claude.CompleteAsync(O(0));
+
+            case "deepseekChat.status": return deepseek.Status;
+            case "deepseekChat.open": deepseek.OpenLogin(); return null;
+            case "deepseekChat.signOut": await deepseek.SignOutAsync(); return null;
+            case "deepseekChat.cancel": deepseek.Cancel(S(0)); return null;
+            case "deepseekChat.complete": return await deepseek.CompleteAsync(O(0));
+
+            case "autoApply.status": return autoApply.Status();
+            case "autoApply.start": autoApply.Start(); return autoApply.Status();
+            case "autoApply.stop": autoApply.Stop(); return autoApply.Status();
+            case "autoApply.paused": return autoApply.PausedJobs();
+            case "autoApply.jobs": return autoApply.Jobs();
+            case "autoApply.retryPaused": return autoApply.RetryPaused(A(0).AsString());
             default: throw new InvalidOperationException($"Unknown method {method}");
         }
     }
 
-    // ---- Settings, profile, reminders ------------------------------------------------------------------
 
     private void SetValue(string key, JsonNode? value)
     {
-        // The save folder decides where files may be written, so only a folder picked in the dialog is accepted.
         if (key == Paths.SettingsKey && value is JsonObject next && next["saveLocation"].AsString() is { Length: > 0 } chosen)
         {
             var before = SavedFolder() ?? "";
@@ -187,7 +202,6 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         Db.KvSet(Paths.RemindersKey, all);
     }
 
-    // ---- Files -----------------------------------------------------------------------------------------
 
     private string? SavedFolder() => (Db.KvGetNode(Paths.SettingsKey) as JsonObject)?["saveLocation"].AsString();
 
@@ -236,7 +250,6 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         return true;
     }
 
-    /// <summary>Returns "" or the reason, which the screen shows.</summary>
     private string OpenFile(string path)
     {
         if (!AllowedFile(path) || !Path.Exists(path)) return "That file is not available.";
@@ -256,7 +269,6 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
 
     private static string Start(string text, int length) => text.Length <= length ? text : text[..length];
 
-    // ---- Dialogs ---------------------------------------------------------------------------------------
 
     private string? SaveAs(JsonObject file)
     {
@@ -316,7 +328,6 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             ? Task.Run(() => sync.Inspect(path, NullIfEmpty(password)))
             : throw new InvalidOperationException("Choose the file again.");
 
-    /// <summary>An empty password field means "no password".</summary>
     private static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
     private static string DialogFilter(JsonArray? filters)
@@ -329,13 +340,12 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         return parts.Count == 0 ? "All files|*.*" : string.Join("|", parts);
     }
 
-    // ---- Secrets ---------------------------------------------------------------------------------------
 
     private string? GetSecret()
     {
         if (Db.KvGetNode(Paths.SecretKey) is not JsonObject saved) return null;
         try { return Decode(saved["v"].AsString() ?? "", saved["enc"].AsBool() == true); }
-        catch (Exception) { return null; /* saved by another Windows user; the key is asked for again */ }
+        catch (Exception) { return null; }
     }
 
     private void SetSecret(string value)
@@ -359,7 +369,7 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         if (stored.Success)
         {
             try { node["password"] = Decode(stored.Groups[2].Value, stored.Groups[1].Value == "1"); }
-            catch (Exception) { /* saved by another Windows user; it stays as it is */ }
+            catch (Exception) { }
         }
         return node;
     }

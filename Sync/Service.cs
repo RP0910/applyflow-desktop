@@ -6,10 +6,6 @@ using Microsoft.Data.Sqlite;
 
 namespace ApplyFlow.Desktop.Sync;
 
-/// <summary>
-/// Export, import, backups and restore. These can take a while (hashing files, compressing, deriving a key), so the window
-/// runs them on a background thread and shows the progress they report.
-/// </summary>
 internal sealed class Service
 {
     public const string Extension = "applyflow";
@@ -182,7 +178,7 @@ internal sealed class Service
             catch (Exception ex)
             {
                 log.Add($"FAILED: {ex.Message}");
-                try { File.Delete(target + ".part"); } catch { /* ignore */ }
+                try { File.Delete(target + ".part"); } catch { }
                 Record("export", false, target, null, "Export failed", WriteLog(log), ex.Message);
                 throw new InvalidOperationException($"Export failed: {ex.Message}");
             }
@@ -214,7 +210,6 @@ internal sealed class Service
                 JsonObject? applymind = null;
                 if (opened.ApplyMind != null)
                 {
-                    // Checked exactly as it was written, then repaired, because the checksum covers the original text.
                     ApplyMind.Transfer.VerifySection(opened.ApplyMind);
                     applymind = ApplyMind.Transfer.Repair(opened.ApplyMind);
                 }
@@ -289,7 +284,7 @@ internal sealed class Service
                     File.WriteAllBytes(part, bytes);
                     if (File.Exists(w.Path))
                     {
-                        try { File.Delete(part); } catch { /* ignore */ }
+                        try { File.Delete(part); } catch { }
                         throw new InvalidOperationException($"A file appeared while importing, so it was not overwritten: {w.Path}");
                     }
                     File.Move(part, w.Path);
@@ -333,7 +328,7 @@ internal sealed class Service
                 log.Add($"FAILED: {ex.Message}. The database was left unchanged.");
                 foreach (var w in written)
                 {
-                    try { File.Delete(w); } catch { /* ignore */ }
+                    try { File.Delete(w); } catch { }
                     log.Add($"Removed {w}");
                 }
                 var logPath = WriteLog(log);
@@ -420,7 +415,6 @@ internal sealed class Service
             {
                 var part = dbPath + ".restore-part";
                 File.Copy(source.Path, part, true);
-                // These must go: SQLite would replay the old journal into the restored database.
                 File.Delete(dbPath + "-wal");
                 File.Delete(dbPath + "-shm");
                 File.Move(part, dbPath, true);
@@ -625,7 +619,7 @@ internal sealed class Service
     private void Prune()
     {
         var auto = ListBackupInfos().Where(b => b.Reason is not "manual" and not "before-applymind").Skip(AutoBackupsKept);
-        foreach (var b in auto) try { File.Delete(b.Path); } catch { /* keep going */ }
+        foreach (var b in auto) try { File.Delete(b.Path); } catch { }
     }
 
     private List<Backup> ListBackupInfos()
@@ -636,7 +630,6 @@ internal sealed class Service
         {
             var name = Path.GetFileName(path);
             var m = Regex.Match(name, @"^applyflow-(\d{8}T\d{6}Z)-([a-z-]+)\.sqlite$");
-            // Only ApplyFlow's own backups. Other files in this folder must not be listed, restored or removed by Prune.
             if (!m.Success) continue;
             try
             {
@@ -645,7 +638,7 @@ internal sealed class Service
                 var iso = $"{t[..4]}-{t[4..6]}-{t[6..8]}T{t[9..11]}:{t[11..13]}:{t[13..15]}Z";
                 outList.Add(new Backup(name, path, iso, s.Length, m.Groups[2].Value));
             }
-            catch { /* skip */ }
+            catch { }
         }
         return outList.OrderByDescending(b => b.CreatedAt, StringComparer.Ordinal).ThenByDescending(b => b.Name, StringComparer.Ordinal).ToList();
     }
@@ -678,7 +671,7 @@ internal sealed class Service
             _store().Exec("INSERT INTO sync_log(at, kind, ok, file, peer, summary, log_path, error) VALUES ($at, $k, $ok, $f, $p, $s, $l, $e)",
                 ("$at", JsonUtil.Now()), ("$k", kind), ("$ok", ok ? 1 : 0), ("$f", file), ("$p", peer), ("$s", summary), ("$l", logPath), ("$e", error));
         }
-        catch { /* logging must not fail the operation */ }
+        catch { }
     }
 
     private static string Summarize(JsonObject r)

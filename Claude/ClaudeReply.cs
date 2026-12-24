@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 
 namespace ApplyFlow.Desktop.Claude;
 
-/// <summary>Finds the JSON in a Claude.ai answer. Ported from electron/claude/claudeReply.ts.</summary>
 internal static class ClaudeReply
 {
     private static readonly Regex Markers = new("\"company_name\"|\"companies\"|\"roles\"|\"experience\"|\"contact\"|\"summary\"", RegexOptions.Compiled);
@@ -13,7 +12,6 @@ internal static class ClaudeReply
 
     public static string Flat(string text) => Spaces.Replace(text, " ").Trim();
 
-    /// <summary>The answer without the prompt, or "" when the text is only the prompt or too short to be an answer.</summary>
     public static string Body(string assistant, string prompt)
     {
         var text = Flat(assistant);
@@ -26,7 +24,6 @@ internal static class ClaudeReply
         return rest.Length >= 24 ? rest : "";
     }
 
-    /// <summary>The last complete JSON object that looks like research, role titles or a resume.</summary>
     public static string? ExtractJson(string body)
     {
         var cleaned = Fence.Replace(body, "");
@@ -59,10 +56,6 @@ internal static class ClaudeReply
         return last;
     }
 
-    /// <summary>
-    /// Claude.ai sometimes answers with typographic quotes: {“companies”:[…]}. Only the quotes next to JSON syntax are
-    /// straightened, so quoted words inside resume text and apostrophes stay as they are.
-    /// </summary>
     public static string StraightenQuotes(string text)
     {
         var result = text.ToCharArray();
@@ -91,7 +84,6 @@ internal static class ClaudeReply
         }
     }
 
-    /// <summary>Reads JSON from the page text, a code block or a fenced section.</summary>
     public static string? ParseJson(string assistant, string prompt)
     {
         var trimmed = assistant.Trim();

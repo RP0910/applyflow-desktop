@@ -7,7 +7,6 @@ namespace ApplyFlow.Desktop.Claude;
 
 internal enum ChatKind { Research, Titles, Resume }
 
-/// <summary>The model chosen in Settings. Sent to the page script as { id, name, effort }.</summary>
 internal sealed record ModelChoice(string Id, string Name, string Effort)
 {
     public string NotSelected(string? reason)
@@ -22,10 +21,8 @@ internal sealed record ModelChoice(string Id, string Name, string Effort)
     }
 }
 
-/// <summary>One request from the screens (ClaudeChatCompleteRequest in bridge.ts).</summary>
 internal sealed record ChatJob(string RequestId, string Prompt, string Title, int TimeoutMs, ModelChoice? Model)
 {
-    /// <summary>How the status line names this kind of job.</summary>
     public (string Subject, string Request, string Answer) Words => Kind switch
     {
         ChatKind.Research => ("company research", "company research", "company research"),
@@ -43,7 +40,6 @@ internal sealed record ChatJob(string RequestId, string Prompt, string Title, in
         }
     }
 
-    /// <summary>A different model or speed in Settings is a different chat, so the next one starts with that choice.</summary>
     public string SlotKey => $"{Kind}:{ClaudeReply.Flat(Title).ToLowerInvariant()}:{(Model is null ? "" : $"{Model.Id} {Model.Effort}")}";
 
     public static ChatJob From(JsonObject req)
@@ -63,7 +59,6 @@ internal sealed record ChatJob(string RequestId, string Prompt, string Title, in
     }
 }
 
-/// <summary>Remembers which chat a job used, for one Tailor and Apply run (retries and the refine pass), not days later.</summary>
 internal sealed class ChatSlots(Func<long> now)
 {
     private const int KeptMs = 30 * 60_000;
@@ -79,7 +74,6 @@ internal sealed class ChatSlots(Func<long> now)
     public void Clear() => _slots.Clear();
 }
 
-/// <summary>What Assets/claude-page.js sees on the page.</summary>
 internal sealed record PageSnap(string Href, bool Composer, bool Stop, string Assistant, bool Fresh, string Model, bool Challenge, bool SignedOut, bool UsageLimited)
 {
     public bool SignedIn => Composer && !SignedOut && !Challenge && ClaudeSite.IsClaudeUrl(Href) && !OnSignInPage(Href);
@@ -92,7 +86,6 @@ internal sealed record PageSnap(string Href, bool Composer, bool Stop, string As
         bool Is(string key) => r[key].AsBool() == true;
         return new PageSnap(
             r["href"].AsString() ?? href, Is("composer"), Is("stop"), r["assistant"].AsString() ?? "",
-            // The page shows an answer after the newest prompt: a reply to it, not an older one.
             Is("fresh"),
             r["model"].AsString() is { Length: > 0 } model ? model : "claude.ai", Is("challenge"), Is("signedOut"), Is("usageLimited"));
     }
@@ -102,12 +95,10 @@ internal sealed record PageSnap(string Href, bool Composer, bool Stop, string As
         && (Regex.IsMatch(u.AbsolutePath, "/login|/magic-link", RegexOptions.IgnoreCase) || Navigation.IsSignInHost(u.Host));
 }
 
-/// <summary>The newest prompt and answer of the open conversation.</summary>
 internal sealed record ApiReply(bool Ok, string Prompt, string Text, bool Done, string Why)
 {
     public static ApiReply Unread(string why) => new(false, "", "", false, why);
 
-    /// <summary>The conversation's newest prompt is the one ApplyFlow just sent, compared on its opening text.</summary>
     public bool Answers(string sent)
     {
         var seen = ClaudeReply.Flat(Prompt);
@@ -118,13 +109,11 @@ internal sealed record ApiReply(bool Ok, string Prompt, string Text, bool Done, 
     }
 }
 
-/// <summary>The page or Chrome stopped answering. The tab is replaced; trying again in it would hang again.</summary>
 internal sealed class StuckException(string message) : Exception(message);
 
-/// <summary>The same tab with a time limit on every page script and load, so one frozen page cannot stop all jobs.</summary>
 internal sealed class ClaudeTabGuard(IClaudeTab tab, TimeProvider time) : IClaudeTab
 {
-    private const int RunLimitMs = 30_000;
+    private const int RunLimitMs = 45_000;
 
     public int Id => tab.Id;
     public string Url => tab.Url;

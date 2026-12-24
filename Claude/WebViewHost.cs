@@ -6,23 +6,30 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace ApplyFlow.Desktop.Claude;
 
-/// <summary>Claude.ai in WebView2, used when Google Chrome is not installed. Ported from electronClaudeBrowser().</summary>
-internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagnostics diagnostics) : IClaudeBrowser
+internal sealed class WebViewHost(
+    string userDataDir,
+    Func<Window?> owner,
+    Diagnostics diagnostics,
+    string partition = WebViewHost.PartitionName,
+    string appTitle = "Claude.ai",
+    string worldName = "applyflow-claude",
+    Func<string, bool>? workerAllowed = null) : IClaudeBrowser
 {
     public const string PartitionName = "persist:applyflow-claude";
     private readonly List<WebViewTab> _tabs = [];
     private CoreWebView2Environment? _env;
+    private readonly Func<string, bool> _workerAllowed = workerAllowed ?? ClaudeSite.WorkerAllowed;
+    private readonly string _worldName = worldName;
 
-    public string Partition => PartitionName;
+    public string Partition => partition;
     public bool IsAlive => true;
     public event Action<ClaudeResponse>? MainResponse;
 
     public async Task<IClaudeTab> OpenWorkerAsync()
     {
-        // WebView2 only runs in a window that is shown, so this one waits outside the screen and never takes the focus.
         var window = new Window
         {
-            Title = "Claude.ai session",
+            Title = appTitle + " session",
             Width = 1360,
             Height = 900,
             Left = -32_000,
@@ -37,7 +44,7 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
         var core = tab.Core;
         core.IsMuted = true;
         core.NewWindowRequested += (_, e) => e.Handled = true;
-        core.NavigationStarting += (_, e) => e.Cancel = !ClaudeSite.WorkerAllowed(e.Uri);
+        core.NavigationStarting += (_, e) => e.Cancel = !_workerAllowed(e.Uri);
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.ScriptDialogOpening += (_, e) =>
         {
@@ -51,7 +58,7 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
         var parent = owner();
         var window = new Window
         {
-            Title = "Sign in to Claude.ai",
+            Title = "Sign in to " + appTitle,
             Width = 1100,
             Height = 840,
             Owner = parent,
@@ -111,7 +118,7 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
             window.Close();
             throw;
         }
-        var tab = new WebViewTab(window, view);
+        var tab = new WebViewTab(window, view, _worldName);
         await tab.StartAsync();
         _tabs.Add(tab);
         tab.OnClosed(() => _tabs.Remove(tab));
@@ -136,12 +143,12 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
         private readonly IsolatedWorld _world;
         private string _loading = "";
 
-        public WebViewTab(Window window, WebView2 view)
+        public WebViewTab(Window window, WebView2 view, string worldName)
         {
             _window = window;
             Core = view.CoreWebView2;
             _cdp = new WebViewCdp(Core);
-            _world = new IsolatedWorld(_cdp, "applyflow-claude");
+            _world = new IsolatedWorld(_cdp, worldName);
             Core.NavigationStarting += (_, e) => _loading = e.Uri;
             Core.NavigationCompleted += (_, _) => _loading = "";
             window.Closed += (_, _) =>
@@ -167,10 +174,9 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
             var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void Done(object? sender, CoreWebView2NavigationCompletedEventArgs e)
             {
-                // Cancelled: another page load took over, and that one reports for itself.
                 if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
                 if (e.IsSuccess || e.HttpStatusCode >= 400) loaded.TrySetResult();
-                else loaded.TrySetException(new InvalidOperationException($"Could not open Claude.ai ({e.WebErrorStatus})."));
+                else loaded.TrySetException(new InvalidOperationException($"Could not open the chat page ({e.WebErrorStatus})."));
             }
             Core.NavigationCompleted += Done;
             try
@@ -180,7 +186,7 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
             }
             catch (TimeoutException)
             {
-                throw new InvalidOperationException("Could not open Claude.ai before the time limit.");
+                throw new InvalidOperationException("Could not open the chat page before the time limit.");
             }
             finally
             {
@@ -191,7 +197,7 @@ internal sealed class WebViewHost(string userDataDir, Func<Window?> owner, Diagn
         public Task PrepareForNavigationAsync() => IsClosed ? Task.CompletedTask : _cdp.Evaluate(ClaudeSite.ReleaseUnload, userGesture: true);
 
         public Task<JsonNode?> RunAsync(string code, bool userGesture = false) =>
-            IsClosed ? Task.FromException<JsonNode?>(new InvalidOperationException("The Claude.ai window closed.")) : _world.RunAsync(code, userGesture);
+            IsClosed ? Task.FromException<JsonNode?>(new InvalidOperationException("The chat window closed.")) : _world.RunAsync(code, userGesture);
 
         public void Focus()
         {

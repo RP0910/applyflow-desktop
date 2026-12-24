@@ -73,10 +73,6 @@ internal static class Clock
     }
 }
 
-/// <summary>
-/// JSON text with sorted keys, character for character what JavaScript's JSON.stringify writes. Checksums and
-/// tie-breaks are made from it, so both apps must produce the same text for the same data.
-/// </summary>
 internal static class Canon
 {
     public static string Stringify(JsonNode? node) => Write(Sort(node));
@@ -110,7 +106,6 @@ internal static class Canon
             if (node.GetValueKind() == JsonValueKind.String)
             {
                 try { return Escape(v.GetValue<string>()); }
-                // Half an emoji from the other app. Its own text is already what JSON.stringify wrote.
                 catch (InvalidOperationException) { return v.GetValue<JsonElement>().GetRawText(); }
             }
             if (v.TryGetValue<bool>(out var b)) return b ? "true" : "false";
@@ -119,7 +114,6 @@ internal static class Canon
         return node.ToJsonString();
     }
 
-    /// <summary>Number formatting from the ECMAScript specification: 0.1, 1e-7, 1e+21.</summary>
     private static string Number(double d)
     {
         if (double.IsNaN(d) || double.IsInfinity(d)) return "null";
@@ -128,7 +122,6 @@ internal static class Canon
         var dot = parts[0].IndexOf('.');
         var all = parts[0].Replace(".", "");
         var digits = all.TrimStart('0');
-        // Where the decimal point falls, counted from the first digit that is not zero.
         var point = (dot < 0 ? all.Length : dot) - (all.Length - digits.Length) + (parts.Length > 1 ? int.Parse(parts[1], CultureInfo.InvariantCulture) : 0);
         digits = digits.TrimEnd('0');
         string body;
@@ -161,7 +154,6 @@ internal static class Canon
                 '\n' => "\\n",
                 '\r' => "\\r",
                 '\t' => "\\t",
-                // A question cut in the middle of an emoji ends in half a character. JavaScript writes that half as an escape.
                 _ when ch < 0x20 || char.IsSurrogate(ch) => $"\\u{(int)ch:x4}",
                 _ => ch.ToString(),
             });

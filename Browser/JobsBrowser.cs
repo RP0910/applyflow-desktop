@@ -8,14 +8,10 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>
-/// The built-in browser: the Jobs tab, where ApplyFlow reads and fills pages, and plain web tabs.
-/// Ported from browserTabs.ts, browserSession.ts and the jobs parts of electron/main.ts. Window thread only.
-/// </summary>
 internal sealed class JobsBrowser
 {
     public const string Partition = "persist:dice";
-    private static readonly HashSet<string> ReadOnly = ["AF_PING", "AF_GET_PAGE_STATE", "AF_EXTRACT_JOB", "AF_HIGHLIGHT_FIELD", "AF_SET_LAUNCHER", "AF_DIAGNOSE", "AF_CHECK_SUCCESS"];
+    private static readonly HashSet<string> ReadOnly = ["AF_PING", "AF_GET_PAGE_STATE", "AF_EXTRACT_JOB", "AF_LIST_JOBS", "AF_HIGHLIGHT_FIELD", "AF_SET_LAUNCHER", "AF_DIAGNOSE", "AF_CHECK_SUCCESS"];
     private static readonly HashSet<string> Slow = ["AF_UPLOAD_DOCUMENT", "AF_SUBMIT", "AF_OPEN_APPLICATION", "AF_SCAN_FIELDS", "AF_FILL_FIELDS", "AF_ANSWER_FIELD"];
 
     private readonly DiceInput _input;
@@ -26,7 +22,6 @@ internal sealed class JobsBrowser
     private readonly Func<Window?> _owner;
     private readonly PageChannel _page;
     private readonly string _mainWorldScript;
-    /// <summary>In the order they are shown. The Jobs tab is always first.</summary>
     private readonly List<Tab> _tabs = [];
     private readonly Tab _jobs;
     private readonly LoopDetector _challenges = new(ChallengePolicy.LoopWindowMs);
@@ -75,7 +70,40 @@ internal sealed class JobsBrowser
         QueueEmit();
     }
 
-    // ---- State for the screens -------------------------------------------------------------------------
+    public bool JobsReady => _ready;
+    public string JobsUrl => _jobs.Url;
+    public bool JobsStarted => _jobs.Core != null;
+
+    private async Task<T> OnUiAsync<T>(Func<Task<T>> work)
+    {
+        if (_jobs.View.Dispatcher.CheckAccess()) return await work();
+        return await _jobs.View.Dispatcher.InvokeAsync(work).Task.Unwrap();
+    }
+
+    private Task OnUiAsync(Action work)
+    {
+        if (_jobs.View.Dispatcher.CheckAccess())
+        {
+            work();
+            return Task.CompletedTask;
+        }
+        return _jobs.View.Dispatcher.InvokeAsync(work).Task;
+    }
+
+    public async Task WaitForJobsAsync(Func<string, bool> urlOk, CancellationToken cancel, int timeoutMs = 45_000)
+    {
+        var start = Environment.TickCount64;
+        while (true)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var ready = await OnUiAsync(() => Task.FromResult(_ready && urlOk(_jobs.Url)));
+            if (ready) return;
+            if (Environment.TickCount64 - start > timeoutMs)
+                throw new InvalidOperationException("The Jobright page did not finish loading.");
+            await Task.Delay(200, cancel);
+        }
+    }
+
 
     public object BrowserState()
     {
@@ -144,17 +172,20 @@ internal sealed class JobsBrowser
         };
     }
 
-    // ---- The Jobs tab ----------------------------------------------------------------------------------
 
     public void NavigateJobs(string input)
     {
+        if (!_jobs.View.Dispatcher.CheckAccess())
+        {
+            _jobs.View.Dispatcher.Invoke(() => NavigateJobs(input));
+            return;
+        }
         Activate(_jobs.Id);
         LoadJobs(Navigation.NormalizeJobs(input));
     }
 
     private void LoadJobs(string url)
     {
-        // The browser starts when its pane is first shown. Until then the address is kept, so the first page opened is the one asked for.
         if (_jobs.Core is { } core) core.Navigate(url);
         else _firstUrl = url;
     }
@@ -184,7 +215,6 @@ internal sealed class JobsBrowser
     public void ReloadJobs() => TabReload(_jobs.Id);
     public void ReloadActive() => TabReload(_active.Id);
 
-    /// <summary>The page in front, for the Edit menu.</summary>
     public WebView2 ActiveView => _active.View;
 
     private async Task ReadHistoryAsync()
@@ -196,7 +226,7 @@ internal sealed class JobsBrowser
             var entries = (reply["entries"] as JsonArray ?? []).OfType<JsonObject>().ToList();
             _history = (entries.Select(e => e["url"].AsString() ?? "").ToList(), entries.Select(e => e["id"].AsInt()).ToList(), reply["currentIndex"].AsInt(-1));
         }
-        catch (Exception) { /* the page is being replaced; the next navigation reads it again */ }
+        catch (Exception) { }
     }
 
     private Task GoToHistoryAsync(int index) => _cdp!.Send("Page.navigateToHistoryEntry", new JsonObject { ["entryId"] = _history.Ids[index] });
@@ -214,13 +244,13 @@ internal sealed class JobsBrowser
         LoadJobs(home);
     }
 
-    // ---- Messages to and from the page -----------------------------------------------------------------
 
     public async Task<object?> SendAsync(JsonObject msg)
     {
+        if (!_jobs.View.Dispatcher.CheckAccess())
+            return await OnUiAsync(() => SendAsync(msg));
         if (!_ready) throw new InvalidOperationException("Could not establish connection. Receiving end does not exist.");
         var type = msg["type"].AsString() ?? "";
-        // Reading the page must not pull the person away from a web tab they are using. Only real work brings the Jobs tab forward.
         if (!ReadOnly.Contains(type))
         {
             if (OnChallengePage(_jobs)) throw new InvalidOperationException("The page is showing a security check. Complete it in the Jobs tab, then try again.");
@@ -272,7 +302,6 @@ internal sealed class JobsBrowser
         EmitJobs();
     }
 
-    /// <summary>A page that submits and moves on may still answer in its last moment, so its requests get a little time.</summary>
     private async Task RejectLaterAsync(List<int> open)
     {
         if (open.Count == 0) return;
@@ -307,7 +336,6 @@ internal sealed class JobsBrowser
         }
     }
 
-    /// <summary>Jobright's own "Yes, I applied" action, sent from its page so it uses that signed-in session.</summary>
     internal static string JobrightApplyScript(string jobId) => $$"""
         (async () => {
           const body = JSON.stringify({ jobId: {{JsonUtil.Stringify(jobId)}}, source: 0 });
@@ -327,7 +355,6 @@ internal sealed class JobsBrowser
         })()
         """;
 
-    // ---- Tabs ------------------------------------------------------------------------------------------
 
     private Tab? Find(int id) => _tabs.FirstOrDefault(t => t.Id == id);
 
@@ -365,7 +392,6 @@ internal sealed class JobsBrowser
         }
         catch (Exception e)
         {
-            // Closed while it was starting, or the browser process is gone.
             tab.Loading = false;
             tab.Error = new PageError(0, e.Message, tab.Url);
         }
@@ -439,7 +465,6 @@ internal sealed class JobsBrowser
         return true;
     }
 
-    // ---- What every tab reports ------------------------------------------------------------------------
 
     private void Wire(Tab tab, CoreWebView2 core)
     {
@@ -470,7 +495,6 @@ internal sealed class JobsBrowser
         core.SourceChanged += (_, _) =>
         {
             tab.Url = core.Source;
-            // Jobright changes its address without loading a page, so this is where its searches are seen.
             if (tab == _jobs) _rememberSearch(tab.Url);
             Changed();
         };
@@ -489,10 +513,6 @@ internal sealed class JobsBrowser
             tab.Loading = false;
             tab.Url = core.Source;
             tab.Title = core.DocumentTitle;
-            // A 403 or 404 counts as "not successful" here, but the site did answer and its page is on screen (a security check
-            // is such a page). Only a page that could not be loaded at all is an error.
-            // Electron ignores ERR_ABORTED (-3): another load took over, or the pane was resized. WebView2 reports that as
-            // OperationCanceled or ConnectionAborted. Showing it as "Couldn't open this page" makes a live page look crashed.
             if (!e.IsSuccess && e.HttpStatusCode < 400 && !IsAborted(e.WebErrorStatus))
             {
                 var reason = Regex.Replace(e.WebErrorStatus.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
@@ -509,13 +529,11 @@ internal sealed class JobsBrowser
         core.ProcessFailed += (_, e) => OnProcessFailed(tab, core, e, Source());
     }
 
-    /// <summary>The rules every page follows, pop-ups included.</summary>
     private void Restrict(CoreWebView2 core)
     {
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDevToolsEnabled = Paths.IsDevelopment;
         core.Settings.IsZoomControlEnabled = false;
-        // The app has its own shortcuts (F5, Ctrl+F, Ctrl+T, zoom). Copy, paste and undo still work.
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.PermissionRequested += (_, e) =>
         {
@@ -557,7 +575,6 @@ internal sealed class JobsBrowser
     private static bool IsAborted(CoreWebView2WebErrorStatus status) =>
         status is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted;
 
-    /// <summary>Shrink the page just enough that a wide layout, such as Jobright, fits the pane without a sideways scrollbar.</summary>
     public void FitActive()
     {
         if (_fitTimer is null)
@@ -581,8 +598,6 @@ internal sealed class JobsBrowser
         if (tab.Core is not { } core || tab.View.Visibility != Visibility.Visible || tab.View.ActualWidth < 40) return;
         try
         {
-            // Measure at 100% so a wider pane can grow the page back up. Jobright reflows to the zoomed width,
-            // so a measurement taken while already shrunk would keep the page small after the pane is dragged wider.
             if (Math.Abs(tab.View.ZoomFactor - 1) > 0.001) tab.View.ZoomFactor = 1;
             JsonNode? measure = null;
             double inner = 0, needed = 0;
@@ -600,7 +615,6 @@ internal sealed class JobsBrowser
         }
         catch (Exception)
         {
-            // The page closed or navigated while it was being measured.
         }
     }
 
@@ -616,9 +630,7 @@ internal sealed class JobsBrowser
         })()
         """;
 
-    // ---- Security checks -------------------------------------------------------------------------------
 
-    /// <summary>ApplyFlow never answers a site's security check. It only notices one, to stay out of the way and to say so.</summary>
     private static bool OnChallengePage(Tab tab) => tab.Challenged || Navigation.IsChallengeTitle(tab.Title);
 
     private void OnMainResponse(Tab tab, CoreWebView2WebResourceResponseReceivedEventArgs e)
@@ -668,7 +680,6 @@ internal sealed class JobsBrowser
         QueueEmit();
     }
 
-    // ---- Pages that open windows -----------------------------------------------------------------------
 
     private async void OnJobsNewWindow(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
@@ -677,8 +688,6 @@ internal sealed class JobsBrowser
         var fromBoard = Navigation.IsJobBoard(core.Source);
         if (fromBoard && Navigation.IsBlank(e.Uri))
         {
-            // Jobright opens an empty window first and sends it to the employer's site a moment later. The window must exist
-            // for that to work, so it opens out of sight and its first address is taken over by the Jobs tab.
             await OpenPopupAsync(e, 520, 680, hidden: true, onStarted: CapturePopup);
         }
         else if (!Navigation.IsWeb(e.Uri)) return;
@@ -701,7 +710,6 @@ internal sealed class JobsBrowser
             }
             nav.Cancel = true;
             _jobs.Core?.Navigate(nav.Uri);
-            // Closing a WebView2 inside its own event is not allowed.
             popup.Dispatcher.BeginInvoke(popup.Close);
         };
         _ = CloseUnusedAsync();
@@ -725,7 +733,6 @@ internal sealed class JobsBrowser
         }
         if (!IsRealPopup(e))
         {
-            // Ctrl+click opens a tab behind this one, as in any browser.
             OpenTab(target, activate: GetAsyncKeyState(VkControl) >= 0);
             return;
         }
@@ -733,7 +740,6 @@ internal sealed class JobsBrowser
         await OpenPopupAsync(e, 520, 700, hidden: false);
     }
 
-    /// <summary>The page asked for a window of its own (window.open with a size or position), not just for a new tab.</summary>
     private static bool IsRealPopup(CoreWebView2NewWindowRequestedEventArgs e) => e.WindowFeatures.HasSize || e.WindowFeatures.HasPosition;
 
     private async Task OpenPopupAsync(CoreWebView2NewWindowRequestedEventArgs e, double width, double height, bool hidden, Action<PopupWindow, CoreWebView2>? onStarted = null)
@@ -762,11 +768,9 @@ internal sealed class JobsBrowser
     private const int VkControl = 0x11;
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 
-    // ---- Telling the screens ---------------------------------------------------------------------------
 
     private void EmitJobs() => _emit("dice:state", BrowserState());
 
-    /// <summary>One page load raises many events. They are sent as one update.</summary>
     private void QueueEmit()
     {
         if (_emitQueued) return;
@@ -791,11 +795,9 @@ internal sealed class JobsBrowser
         public int Id { get; } = id;
         public string Kind { get; } = kind;
         public WebView2 View { get; } = view;
-        /// <summary>Null until the tab's browser has started.</summary>
         public CoreWebView2? Core { get; set; }
         public string Title { get; set; } = "";
         public string Url { get; set; } = "";
-        /// <summary>The address of the page load in progress, after redirects.</summary>
         public string Requested { get; set; } = "";
         public bool Loading { get; set; }
         public PageError? Error { get; set; }

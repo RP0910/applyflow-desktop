@@ -3,7 +3,6 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>The last events of the built-in browser and the Claude.ai session, shown under "Built-in browser" in the app.</summary>
 internal sealed class Diagnostics
 {
     private const int MaxEvents = 300;
@@ -29,7 +28,6 @@ internal sealed class Diagnostics
     }
 }
 
-/// <summary>Counts how often something happened within a time window.</summary>
 internal sealed class LoopDetector(int windowMs, Func<long>? clock = null)
 {
     private readonly Dictionary<string, List<long>> _hits = [];
@@ -47,7 +45,6 @@ internal sealed class LoopDetector(int windowMs, Func<long>? clock = null)
     public void Reset(string key) => _hits.Remove(key);
 }
 
-/// <summary>When a site's security check is treated as not accepting this browser.</summary>
 internal static class ChallengePolicy
 {
     public const int LoopCount = 3;

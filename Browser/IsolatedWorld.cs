@@ -3,10 +3,6 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>
-/// Runs ApplyFlow's scripts next to a page instead of inside it: same document, separate variables. The world is made again
-/// after every navigation. Needs Page.enable; Runtime.enable is not used.
-/// </summary>
 internal sealed class IsolatedWorld
 {
     private readonly ICdp _cdp;
@@ -27,7 +23,6 @@ internal sealed class IsolatedWorld
 
     public string MainFrame { get; private set; } = "";
 
-    /// <summary>Reads the frame of a page that was already open. Returns its address.</summary>
     public async Task<string> ReadFrameAsync()
     {
         var tree = await _cdp.Send("Page.getFrameTree");

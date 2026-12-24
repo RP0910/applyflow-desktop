@@ -13,10 +13,6 @@ internal sealed record PlannedProposal(
 
 internal sealed record MigrationPlan(List<PlannedRecord> Records, List<PlannedProposal> Proposals);
 
-/// <summary>
-/// Decides how saved screening answers become ApplyMind records and which of them are proposed as profile facts.
-/// Ported from src/services/applymind/plan.ts.
-/// </summary>
 internal static class Plan
 {
     private const double CatalogAttach = 0.85;
@@ -53,7 +49,6 @@ internal static class Plan
         ["non_compete"] = new("employment.non_compete", "non_compete", "Subject to a non-compete", null, FreshnessDays),
     };
 
-    /// <summary>The answer depends on the job, the dates or a legal text, so it is never proposed as a fact about the person.</summary>
     private static readonly HashSet<string> NotAFact =
     [
         "relocate", "onsite_hybrid", "travel", "years_total", "years_relevant", "previous_employee",
@@ -90,7 +85,6 @@ internal static class Plan
             draft.Add(new PlannedProposal($"fp_{rule.Key}", rule.Key, rule.Kind, rule.Label, rule.Country, a.Id, question, value, rule.Freshness));
         }
 
-        // Two saved answers that disagree are not a fact. Neither is proposed.
         var proposals = draft.GroupBy(p => p.FactKey)
             .Where(g => g.Select(p => Regex.Replace(p.Value.Trim().ToLowerInvariant(), @"\s+", " ")).Distinct().Count() == 1)
             .Select(g => g.First())
@@ -114,7 +108,6 @@ internal static class Plan
         return category == "salary" || catalogId == "start_date" ? FreshnessDays : null;
     }
 
-    /// <summary>The catalogue question this answer belongs to. Not confident when two questions fit almost equally well.</summary>
     private static (CatalogQuestion Question, bool Confident)? ResolveCatalog(Answer a)
     {
         if (a.CatalogId != null) return Catalog.Find(a.CatalogId) is { } known ? (known, true) : null;
@@ -132,7 +125,6 @@ internal static class Plan
         return (best, !close);
     }
 
-    /// <summary>Stricter than ResolveCatalog: only a clear match may become a fact.</summary>
     private static CatalogQuestion? StrictCatalog(Answer a)
     {
         if (a.CatalogId != null) return Catalog.Find(a.CatalogId);
@@ -149,7 +141,6 @@ internal static class Plan
         return best.Question;
     }
 
-    /// <summary>Answers to the same question share a pattern, so training can learn from different wordings of it.</summary>
     private static Dictionary<string, string> AssignPatterns(List<Answer> answers, List<(CatalogQuestion Question, bool Confident)?> resolved)
     {
         var result = new Dictionary<string, string>();

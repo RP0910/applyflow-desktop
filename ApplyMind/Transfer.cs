@@ -23,7 +23,6 @@ internal static class Transfer
         return section;
     }
 
-    /// <summary>Replaces half characters that .NET cannot read. The section is returned unchanged when there are none.</summary>
     public static JsonObject Repair(JsonNode section)
     {
         var text = Canon.Stringify(section);
@@ -132,7 +131,6 @@ internal static class Transfer
                 ["freshnessDays"] = r["freshness_days"] is null ? null : Convert.ToInt32(r["freshness_days"]),
                 ["confirmedAt"] = r["confirmed_at"]?.ToString(),
                 ["deviceId"] = r["device_id"]?.ToString(),
-                // A confirmed proposal is stored as {question, value}. Only the value travels.
                 ["value"] = Crypto.OpenText(key, r["value_blob"]!.ToString()!),
             });
         }
@@ -475,7 +473,6 @@ internal static class Transfer
 
     private static JsonObject GeneralContext() => Service.ContextOf(null);
 
-    /// <summary>Files exported by the Electron app can hold a confirmed fact as {question, value} instead of its text.</summary>
     private static JsonObject PlainFact(JsonObject fact)
     {
         var copy = Clone(fact);

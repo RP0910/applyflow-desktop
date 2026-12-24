@@ -1,12 +1,7 @@
 namespace ApplyFlow.Desktop.ApplyMind;
 
-/// <summary>A standard screening question. Options is empty when the answer is free text.</summary>
 internal sealed record CatalogQuestion(string Id, string Prompt, string[] Aliases, string[] Options);
 
-/// <summary>
-/// The screening questions from src/services/forms/screeningCatalog.ts. The screens use the TypeScript list and ApplyMind
-/// uses this one, so a question added there must be added here with the same id, wording and options.
-/// </summary>
 internal static class Catalog
 {
     public static readonly CatalogQuestion[] Questions =
@@ -16,6 +11,8 @@ internal static class Catalog
                 "Are you authorized to work in the US?",
                 "Are you legally eligible to work in the United States?",
                 "Do you have the legal right to work in the United States?",
+                "Do you have the unrestricted right to work in the United States?",
+                "Are you authorized to work lawfully in the United States?",
                 "Work authorization status",
                 "Are you eligible to work in this country?",
             ],
@@ -26,6 +23,7 @@ internal static class Catalog
                 "Will you require sponsorship for employment visa status?",
                 "Do you now or in the future need H-1B sponsorship?",
                 "Will you require immigration sponsorship to work?",
+                "Will you now or in the future require sponsorship?",
                 "Sponsorship required",
                 "Do you require sponsorship to work in the United States?",
             ],
@@ -204,7 +202,9 @@ internal static class Catalog
                 "Gender identity",
                 "What is your gender?",
                 "Sex",
+                "Gender",
                 "How would you describe your gender identity?",
+                "How would you describe your gender identity? (mark all that apply)",
             ],
             ["Male", "Female", "Non-binary", "Prefer to self-describe", "Prefer not to say"]),
         new("race", "Race / ethnicity (voluntary)",
@@ -212,6 +212,8 @@ internal static class Catalog
                 "Ethnicity",
                 "Racial / ethnic background",
                 "How would you describe your racial/ethnic background?",
+                "How would you describe your racial/ethnic background? (mark all that apply)",
+                "Please identify your race",
                 "Race / Ethnicity",
             ],
             ["American Indian or Alaska Native", "Asian", "Black or African American", "Hispanic or Latino", "Native Hawaiian or Other Pacific Islander", "White", "Two or more races", "Prefer not to say"]),
@@ -228,6 +230,7 @@ internal static class Catalog
                 "Do you have a disability?",
                 "Disability / accommodation",
                 "Voluntary self-identification of disability",
+                "Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, or other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), and learning?",
             ],
             ["Yes, I have a disability", "No, I do not have a disability", "Prefer not to say"]),
         new("pronouns", "Pronouns (optional)",

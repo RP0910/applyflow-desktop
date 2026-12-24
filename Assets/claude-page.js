@@ -376,7 +376,7 @@ globalThis.__afClaude = (function () {
       model: modelLabel(),
       challenge: challenge(),
       signedOut: signedOut(),
-      usageLimited: /message limit|usage limit|rate limit/i.test(dialogText()),
+      usageLimited: /out of free messages|hit your .{0,48}limit|message limit|usage limit/i.test(dialogText() + '\n' + ((document.body && document.body.innerText) || '')),
       chatId: chatId()
     };
   }
@@ -394,8 +394,19 @@ globalThis.__afClaude = (function () {
     sel.removeAllRanges();
     sel.addRange(range);
   }
+  function flat(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim();
+  }
+  function pastedChips() {
+    return queryAll('[data-testid="file-thumbnail"]').filter(function (el) {
+      if (el.closest('[data-testid="transcript-list"], [data-testid="user-message"], [data-testid="transcript-row"]')) return false;
+      var r = el.getBoundingClientRect();
+      return r.width > 8 && r.height > 8;
+    });
+  }
   function grow(el, part, method) {
     var before = textOf(el).length;
+    var chips = pastedChips().length;
     if (method === 'beforeinput') {
       el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: part }));
     } else if (method === 'paste') {
@@ -407,36 +418,89 @@ globalThis.__afClaude = (function () {
     } else {
       try { document.execCommand('insertText', false, part); } catch (e2) { return false; }
     }
-    return textOf(el).length > before;
+    return textOf(el).length > before || pastedChips().length > chips;
   }
-  function insert() {
+  function promptLanded(text) {
+    var want = flat(text);
+    if (!want) return false;
+    var el = composer();
+    var got = flat(el ? textOf(el) : '');
+    var start = want.slice(0, 40);
+    var end = want.slice(-40);
+    if (got.indexOf(start) !== -1 && (want.length < 120 || got.indexOf(end) !== -1 || got.length >= Math.min(want.length, Math.floor(want.length * 0.85)))) return true;
+    var chips = pastedChips();
+    if (chips.length !== 1 || !sendButton()) return false;
+    var chip = flat(chips[0].innerText || '');
+    return chip.indexOf(start.slice(0, 24)) !== -1 || /pasted text/i.test(chip);
+  }
+  function removeChips() {
+    var chips = pastedChips();
+    for (var i = 0; i < chips.length; i++) {
+      var root = chips[i].closest('div, li, figure') || chips[i].parentElement;
+      var buttons = root ? root.querySelectorAll('button') : [];
+      for (var b = 0; b < buttons.length; b++) {
+        var label = ((buttons[b].getAttribute('aria-label') || '') + ' ' + (buttons[b].innerText || '')).trim();
+        if (/remove|delete|dismiss|close/i.test(label)) { buttons[b].click(); break; }
+      }
+    }
+  }
+  async function clearComposer() {
+    var el = composer();
+    if (!el) return false;
+    removeChips();
+    el.focus();
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      var proto = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value');
+      if (proto && proto.set) proto.set.call(el, '');
+      else el.value = '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      try { document.execCommand('selectAll', false, null); } catch (e) {}
+      try { document.execCommand('delete', false, null); } catch (e2) {}
+      if (flat(textOf(el))) {
+        el.textContent = '';
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+      }
+    }
+    await sleep(120);
+    removeChips();
+    return true;
+  }
+  async function waitForPrompt(text, ms) {
+    var deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (promptLanded(text)) return true;
+      await sleep(80);
+    }
+    return promptLanded(text);
+  }
+  async function insert() {
     var text = String(globalThis.__afPrompt || '');
     try { performance.clearResourceTimings(); } catch (e) {}
     var el = composer();
     if (!el || !text) return false;
+    await clearComposer();
+    el = composer();
+    if (!el) return false;
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
       var proto = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value');
       if (proto && proto.set) proto.set.call(el, text);
       else el.value = text;
       el.dispatchEvent(new Event('input', { bubbles: true }));
-    } else {
-      placeCaret(el);
-      var chosen = null;
-      var methods = ['beforeinput', 'paste', 'exec'];
-      for (var i = 0; i < text.length; i += 16000) {
-        var part = text.slice(i, i + 16000);
-        var list = chosen ? [chosen] : methods;
-        var grew = false;
-        for (var m = 0; m < list.length; m++) {
-          placeCaret(el);
-          if (grow(el, part, list[m])) { chosen = list[m]; grew = true; break; }
-        }
-        if (!grew) return false;
-      }
+      return promptLanded(text);
     }
-    var needle = text.replace(/\s+/g, ' ').trim().slice(0, 40);
-    var got = textOf(el).replace(/\s+/g, ' ');
-    return got.indexOf(needle) !== -1 || got.length >= Math.min(text.length, 80);
+    // One paste of the whole prompt. Claude.ai turns a long paste into a file; splitting it into
+    // 16,000-character pastes stored only the first slice, and retries duplicated that slice.
+    placeCaret(el);
+    grow(el, text, 'paste');
+    if (await waitForPrompt(text, 1600)) return true;
+    await clearComposer();
+    el = composer() || el;
+    for (var i = 0; i < text.length; i += 4000) {
+      placeCaret(el);
+      if (!grow(el, text.slice(i, i + 4000), 'exec') && !grow(el, text.slice(i, i + 4000), 'beforeinput')) return false;
+    }
+    return waitForPrompt(text, 800);
   }
   function clickSend() {
     var b = sendButton();
@@ -567,6 +631,6 @@ globalThis.__afClaude = (function () {
       return renameViaUi(id, title);
     }).catch(function () { return false; });
   }
-  return { snapshot: snapshot, insert: insert, clickSend: clickSend, clickStop: clickStop, rename: rename, readReply: readReply, selectModel: selectModel };
+  return { snapshot: snapshot, insert: insert, clearComposer: clearComposer, clickSend: clickSend, clickStop: clickStop, rename: rename, readReply: readReply, selectModel: selectModel };
 })();
 true;

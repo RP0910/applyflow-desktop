@@ -4,11 +4,6 @@ using Microsoft.Web.WebView2.Core;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>
-/// The jobs page's alert, confirm and prompt boxes. WebView2 only lets the app answer "Leave site?" when it handles all of
-/// them. That question is always answered with yes: ApplyFlow moves between job and application pages by itself, and a
-/// dialog nobody sees would stop it.
-/// </summary>
 internal static class ScriptDialogs
 {
     public static void Handle(CoreWebView2 core, Func<Window?> owner)
@@ -21,7 +16,6 @@ internal static class ScriptDialogs
                 e.Accept();
                 return;
             }
-            // A dialog may not open inside this event, so the page waits on the deferral instead.
             var deferral = e.GetDeferral();
             System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
             {

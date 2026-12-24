@@ -710,7 +710,7 @@ internal static class Merge
         {
             var sorted = kept.OfType<JsonObject>().OrderBy(n => Str(n, "createdAt"), StringComparer.Ordinal).ToList();
             kept = [];
-            foreach (var n in sorted) kept.Add(Clone(n)); // a node can belong to only one list
+            foreach (var n in sorted) kept.Add(Clone(n));
         }
         outRec["notes"] = kept;
 
@@ -784,7 +784,6 @@ internal static class Merge
                 {
                     var win = string.CompareOrdinal(Stamp(ans), Stamp(cur)) > 0 ? ans : cur;
                     var copy = Clone(win);
-                    // Only written when one side has a count, so an answer that was never used stays identical on both computers.
                     var uses = Math.Max(Int(cur, "useCount"), Int(ans, "useCount"));
                     if (uses > 0) copy["useCount"] = uses;
                     answers[Str(ans, "id")] = copy;
@@ -836,7 +835,6 @@ internal static class Merge
     }
     private static string AppLabel(JsonObject r) => $"{(string.IsNullOrEmpty(Str(r, "title")) ? "Untitled role" : Str(r, "title"))} at {(string.IsNullOrEmpty(Str(r, "company")) ? "unknown company" : Str(r, "company"))}";
     private static string Sha1(string s) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
-    /// <summary>Milliseconds since 1970. A date without a time counts as UTC, as in JavaScript.</summary>
     private static double ParseMs(string iso) =>
         DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d.ToUnixTimeMilliseconds() : double.NaN;
     private static string? MaxIso(string? a, string? b) => string.CompareOrdinal(a ?? "", b ?? "") >= 0 ? a : b;

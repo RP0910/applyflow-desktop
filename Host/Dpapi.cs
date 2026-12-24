@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 
 namespace ApplyFlow.Desktop.Host;
 
-/// <summary>Windows data protection for the signed-in user.</summary>
 internal static class Dpapi
 {
     public static bool Available

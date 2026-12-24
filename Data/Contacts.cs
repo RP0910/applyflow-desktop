@@ -4,7 +4,6 @@ namespace ApplyFlow.Desktop.Data;
 
 internal static class Contacts
 {
-    // [0-9] instead of \d: .NET's \d also matches other scripts' digits, JavaScript's does not.
     private const RegexOptions Flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;
     private static readonly Regex EmailRe = new(@"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", Flags);
     private static readonly Regex PhoneRe = new(@"(?:\+?1[\s.-]?)?\(?\b([2-9][0-9]{2})\)?[\s.-]?([2-9][0-9]{2})[\s.-]?([0-9]{4})\b(?:\s*(?:x|ext\.?|extension)\s*([0-9]{1,6}))?", Flags);

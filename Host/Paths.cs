@@ -12,10 +12,8 @@ internal static class Paths
     public const string DiceHome = "https://www.dice.com/";
     public const string DiceSearchHome = "https://www.dice.com/jobs";
 
-    /// <summary>The project's version number, so it is written in one place (ApplyFlow.csproj).</summary>
     public static string Version { get; } = typeof(Paths).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
-    /// <summary>Developer tools and test switches are only for builds made with -c Debug.</summary>
 #if DEBUG
     public static bool IsDevelopment => true;
 #else
@@ -27,7 +25,6 @@ internal static class Paths
     public static string AssetsDir => Path.Combine(AppContext.BaseDirectory, "Assets");
     public static string IconPath => Path.Combine(AppContext.BaseDirectory, "icon.ico");
 
-    /// <summary>Written by the Electron version of ApplyFlow. Holds the key its saved secrets are encrypted with.</summary>
     public static string ElectronLocalState => Path.Combine(DataDir, "Local State");
 
     public static void SetDataDir(string dir)

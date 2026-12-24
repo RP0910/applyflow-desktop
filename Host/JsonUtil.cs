@@ -15,21 +15,15 @@ internal static class JsonUtil
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
         PropertyNameCaseInsensitive = true,
         WriteIndented = false,
-        // Same text as JSON.stringify in the Electron app, so both apps read and search the same database.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     public static string Stringify(object? value) => JsonSerializer.Serialize(value, Options);
 
-    /// <summary>JSON text for storage and messages. Use this instead of ToJsonString(), which escapes every non-ASCII letter.</summary>
     public static string ToJson(this JsonNode? node) => node is null ? "null" : node.ToJsonString(Options);
 
     public static JsonNode? ParseNode(string? json) => string.IsNullOrWhiteSpace(json) ? null : JsonNode.Parse(WellFormed(json));
 
-    /// <summary>
-    /// JavaScript may cut a text in the middle of an emoji and write the remaining half as \ud83d. System.Text.Json accepts
-    /// that while parsing and throws later, when the value is read. The half character becomes U+FFFD instead.
-    /// </summary>
     public static string WellFormed(string json)
     {
         if (!json.Contains("\\ud", StringComparison.OrdinalIgnoreCase)) return json;
@@ -54,10 +48,8 @@ internal static class JsonUtil
         at + 6 <= json.Length && json[at] == '\\' && json[at + 1] == 'u'
         && ushort.TryParse(json.AsSpan(at + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var unit) ? (char)unit : '\0';
 
-    /// <summary>A detached copy that later changes to <paramref name="node"/> cannot affect.</summary>
     public static object? ToPlain(JsonNode? node) => node is null ? null : JsonSerializer.SerializeToElement(node, Options);
 
-    /// <summary>The value as a string, or null when it is missing or not a string (like typeof v === 'string').</summary>
     public static string? AsString(this JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     public static bool? AsBool(this JsonNode? node) => node is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
@@ -67,7 +59,6 @@ internal static class JsonUtil
 
     public static int AsInt(this JsonNode? node, int fallback = 0) => node.AsNumber() is { } d && Math.Abs(d) <= int.MaxValue ? (int)d : fallback;
 
-    /// <summary>The same text as JavaScript's Date.toISOString(): three decimals, always UTC, never the user's calendar.</summary>
     public static string Iso(DateTime utc) => utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
     public static string Now() => Iso(DateTime.UtcNow);

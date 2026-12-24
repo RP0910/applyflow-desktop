@@ -4,10 +4,6 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>
-/// Real clicks, keys and file choices on the jobs page, for controls that ignore scripted ones.
-/// Runs on the window's thread; every await returns to it.
-/// </summary>
 internal sealed class DiceInput
 {
     private const int ArmedForMs = 90_000;
@@ -22,10 +18,6 @@ internal sealed class DiceInput
         Cleanup();
     }
 
-    /// <summary>
-    /// Turns on only the Page and DOM domains. Runtime.enable is left off, as in the Electron app: the commands used here
-    /// do not need it, and a page can notice it.
-    /// </summary>
     public async Task AttachAsync(ICdp cdp)
     {
         _cdp = cdp;
@@ -59,7 +51,7 @@ internal sealed class DiceInput
     public void Cleanup()
     {
         try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* still open in the page; removed at the next start */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public static string SafeUploadName(string name)
@@ -118,7 +110,6 @@ internal sealed class DiceInput
         return path;
     }
 
-    /// <summary>The next file chooser this page opens gets this file instead of a dialog.</summary>
     private async Task<string> ArmAsync(string name, string base64)
     {
         if (_active != null) await DisarmAsync(_active.Id);
@@ -130,7 +121,6 @@ internal sealed class DiceInput
         return arm.Id;
     }
 
-    /// <summary>While armed, the person cannot open a file dialog on the page, so it must end even if the page never asks.</summary>
     private async Task DisarmLaterAsync(string armId)
     {
         await Task.Delay(ArmedForMs);
@@ -171,7 +161,7 @@ internal sealed class DiceInput
         if (_active?.Id != armId) return;
         _active = null;
         try { await Cmd("Page.setInterceptFileChooserDialog", new JsonObject { ["enabled"] = false }); }
-        catch (Exception) { /* the page is gone */ }
+        catch (Exception) { }
     }
 
     private static string Finder(string marker, string selector) => $$"""
@@ -216,7 +206,7 @@ internal sealed class DiceInput
         finally
         {
             try { await Cmd("Runtime.releaseObject", new JsonObject { ["objectId"] = objectId }); }
-            catch (Exception) { /* the page is gone */ }
+            catch (Exception) { }
         }
     }
 

@@ -5,10 +5,6 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace ApplyFlow.Desktop.Browser;
 
-/// <summary>
-/// A real window for window.open(). It is handed back to the page that asked, so that page can steer it and hear from it.
-/// Sign-in with Google, Microsoft or LinkedIn needs that link; opening the address in a separate tab breaks it.
-/// </summary>
 internal sealed class PopupWindow : Window
 {
     private const double OffScreen = -32000;
@@ -23,7 +19,6 @@ internal sealed class PopupWindow : Window
         Owner = owner;
         ShowInTaskbar = !hidden;
         ShowActivated = !hidden;
-        // A WebView2 only starts in a window that is shown, so a hidden pop-up waits outside the screen.
         WindowStartupLocation = hidden || owner is null ? WindowStartupLocation.Manual : WindowStartupLocation.CenterOwner;
         if (hidden) Left = Top = OffScreen;
         Closed += (_, _) => _view.Dispose();

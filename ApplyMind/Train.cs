@@ -5,7 +5,6 @@ namespace ApplyFlow.Desktop.ApplyMind;
 
 internal sealed record TrainingRecord(string Id, string PatternId, string Category, string QuestionType, string Normalized, string Original);
 
-/// <summary>Trains the small question models on this computer. Same maths and order as src/services/applymind/train.ts.</summary>
 internal static class Train
 {
     private const int Dim = 32;

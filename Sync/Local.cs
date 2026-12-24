@@ -86,7 +86,7 @@ internal static class Local
                 var key = r["key"]?.ToString() ?? "";
                 if (key == Paths.SettingsKey || key == Paths.RemindersKey || key.StartsWith(PostingMarkerPrefix, StringComparison.Ordinal))
                 {
-                    try { kv[key] = JsonUtil.ParseNode(r["value"]?.ToString() ?? "null"); } catch { /* skip */ }
+                    try { kv[key] = JsonUtil.ParseNode(r["value"]?.ToString() ?? "null"); } catch { }
                 }
             }
             var tombstones = new JsonArray();
@@ -137,7 +137,7 @@ internal static class Local
                 if (x is JsonObject o && ok(o))
                 {
                     try { outList.Add(map(o)); continue; }
-                    catch { /* drop */ }
+                    catch { }
                 }
                 dropped++;
             }

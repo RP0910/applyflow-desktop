@@ -4,7 +4,6 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.Claude;
 
-/// <summary>One page of the separate Chrome.</summary>
 internal sealed class ChromeTab : IClaudeTab
 {
     private static int _lastId;
@@ -26,7 +25,7 @@ internal sealed class ChromeTab : IClaudeTab
         SessionId = sessionId;
         _source = source;
         _background = background;
-        _world = new IsolatedWorld(cdp, "applyflow-claude");
+        _world = new IsolatedWorld(cdp, host.WorldName);
         cdp.On("Page.frameNavigated", e =>
         {
             if (e["frame"] is not JsonObject frame || frame["parentId"] is not null) return;
@@ -45,12 +44,11 @@ internal sealed class ChromeTab : IClaudeTab
         cdp.On("Page.loadEventFired", e => _ = SettleLoadsAsync());
         cdp.On("Network.responseReceived", OnResponse);
         if (!background) return;
-        // Accepting "Leave site?" lets the next chat open. Any other dialog in the hidden tab is dismissed.
         cdp.On("Page.javascriptDialogOpening", e =>
             _ = ChromeHost.Quietly(Send("Page.handleJavaScriptDialog", new JsonObject { ["accept"] = e["type"].AsString() == "beforeunload" })));
         cdp.On("Page.frameRequestedNavigation", e =>
         {
-            if (IsMain(e) && e["url"].AsString() is { } url && !ClaudeSite.WorkerAllowed(url)) _ = ChromeHost.Quietly(Send("Page.stopLoading"));
+            if (IsMain(e) && e["url"].AsString() is { } url && !_host.WorkerAllowed(url)) _ = ChromeHost.Quietly(Send("Page.stopLoading"));
         });
     }
 
@@ -58,7 +56,6 @@ internal sealed class ChromeTab : IClaudeTab
     public string Target { get; }
     public string SessionId { get; }
     public string Url { get; private set; } = "about:blank";
-    /// <summary>The Windows handle, when ApplyFlow has to bring this window to the front.</summary>
     public IntPtr Handle { get; set; }
     public bool Challenged { get; set; }
     public bool IsClosed => _closed || !_host.IsAlive;
@@ -80,7 +77,6 @@ internal sealed class ChromeTab : IClaudeTab
         void OnLoad(Exception? error)
         {
             if (error != null) loaded.TrySetException(error);
-            // A cancelled leave also reports "stopped loading", while the tab is still on the old chat. That is not the new page.
             else if (sent && (reload || SamePage(url) || Url != before)) loaded.TrySetResult();
         }
         async Task GoAsync()
@@ -114,7 +110,6 @@ internal sealed class ChromeTab : IClaudeTab
         }
     }
 
-    /// <summary>Returns true when Chrome dropped the navigation (ERR_ABORTED), for example because the page asked to stay.</summary>
     private async Task<bool> NavigateAsync(string url)
     {
         var error = (await Send("Page.navigate", new JsonObject { ["url"] = url }))["errorText"].AsString() ?? "";
@@ -126,9 +121,8 @@ internal sealed class ChromeTab : IClaudeTab
 
     public Task TryNavigateAsync(string url) => ChromeHost.Quietly(NavigateAsync(url));
 
-    /// <summary>In the page's own world, because that is where a streaming reply registers its "leave site?" handler.</summary>
     public Task PrepareForNavigationAsync() =>
-        _closed || !ClaudeSite.IsClaudeUrl(Url) ? Task.CompletedTask : _cdp.Evaluate(ClaudeSite.ReleaseUnload, userGesture: true);
+        _closed || !_host.IsSiteUrl(Url) ? Task.CompletedTask : _cdp.Evaluate(ClaudeSite.ReleaseUnload, userGesture: true);
 
     public Task<JsonNode?> RunAsync(string code, bool userGesture = false) =>
         _closed ? Task.FromException<JsonNode?>(Gone()) : _world.RunAsync(code, userGesture);
@@ -168,7 +162,7 @@ internal sealed class ChromeTab : IClaudeTab
     private Task<JsonObject> Send(string method, JsonObject? args = null) =>
         _closed ? Task.FromException<JsonObject>(Gone()) : _cdp.Send(method, args);
 
-    private static InvalidOperationException Gone() => new("The Claude.ai window closed.");
+    private static InvalidOperationException Gone() => new("The chat window closed.");
 
     private bool IsMain(JsonObject e) => _world.MainFrame.Length == 0 || e["frameId"].AsString() is not { } frame || frame == _world.MainFrame;
 
@@ -188,7 +182,7 @@ internal sealed class ChromeTab : IClaudeTab
             var history = await _cdp.Send("Page.getNavigationHistory");
             if (history["entries"] is JsonArray entries && history["currentIndex"].AsInt(-1) is var i && i >= 0 && i < entries.Count) _title = entries[i]?["title"].AsString() ?? "";
         }
-        catch (InvalidOperationException) { /* the page is closing */ }
+        catch (InvalidOperationException) { }
     }
 
     private void OnResponse(JsonObject e)

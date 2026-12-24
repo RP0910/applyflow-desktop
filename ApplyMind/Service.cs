@@ -6,40 +6,23 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.ApplyMind;
 
-/// <summary>What to do with a stored answer that differs from the profile.</summary>
 internal enum ProfileSync
 {
-    /// <summary>The person just saved the profile, so the profile is right.</summary>
     Correct,
-    /// <summary>Startup or an import. A verified answer is kept and the difference is opened as a conflict to review.</summary>
     Preserve,
 }
 
-/// <summary>
-/// The encrypted knowledge store: electron/applymind/service.ts, repository.ts and exchange.ts.
-/// Calls may come from background threads. Each public method runs alone.
-/// </summary>
 internal sealed class Service(Func<Store> store, string keyFile)
 {
     private const string UserEntered = """{"kind":"user_entered","sourceAnswerId":null,"catalogId":null,"factId":null}""";
     private const string Autofill = """{"kind":"autofill","sourceAnswerId":null,"catalogId":null,"factId":null}""";
     private const string GeneralContext = """{"platform":null,"jobTitle":null,"skills":[],"location":null,"remote":null,"seniority":null,"employmentType":null,"scope":"general"}""";
 
-    /// <summary>Questions the filler once saved as verified. They stay accepted until the person confirms or corrects them.</summary>
     private static readonly HashSet<string> HeldQuestions =
     [
         "I am a Military or Veteran Spouse",
         "What is your minimum salary requirement?* What is your minimum salary requirement?",
-        "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having orig",
-        "Veteran Status",
-        "Are you now or will you in the future require sponsorship or other employer support to secure or maintain authorization to work in the United States? [“Other em",
-        "Are you authorized to work lawfully in the United States for Dandy? This job has application limitsPlease note that cand",
-        "Linkedin",
-        "Are you authorized to work lawfully in the United States for Dandy?",
-        "If you were referred by a Current Employee, please list their name. If this is not applicable, please list N/A.",
         "Security Tool Experience:",
-        "Years of Experience:",
-        "Do you have the unrestricted right to work in the United States?",
         "Desired salary",
     ];
 
@@ -49,7 +32,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
     private Store Db => store();
     private byte[] Dek() => _dek ??= Crypto.LoadOrCreateDek(keyFile);
 
-    // ---- Reading ---------------------------------------------------------------------------------------
 
     public object Status()
     {
@@ -90,7 +72,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }).ToList();
     }
 
-    /// <summary>A verified answer for exactly this question, or null. A question waiting for review is not filled.</summary>
     public string? Exact(JsonObject query)
     {
         lock (_gate)
@@ -180,7 +161,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
                 };
             }).ToList();
             var drafts = new Dictionary<string, string>();
-            // Verified last, so a confirmed text replaces an accepted one for the same question.
             foreach (var status in new[] { "accepted", "verified" })
                 foreach (var r in Db.Query("SELECT normalized_question, answer_blob FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type = 'long_form'", ("$s", status)))
                     drafts[Text(r, "normalized_question")] = Crypto.OpenJson<string>(key, Text(r, "answer_blob"));
@@ -188,9 +168,7 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }
     }
 
-    // ---- Learning from a page --------------------------------------------------------------------------
 
-    /// <summary>Stores fills the person did not approve. Never verified. Skips a question that already has a verified answer.</summary>
     public int AcceptFills(JsonArray items)
     {
         lock (_gate) return AcceptFills(items.OfType<JsonObject>(), JsonUtil.Now());
@@ -282,7 +260,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }
     }
 
-    /// <summary>An answer given on a page resolves an open review or held record for the same question.</summary>
     private bool ReleaseQuestion(string question, string answer, string now)
     {
         var normalized = Questions.Canonicalize(question).Trim();
@@ -332,7 +309,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }
     }
 
-    // ---- Facts -----------------------------------------------------------------------------------------
 
     private bool ShouldAskAboutFact(string factKey) =>
         Db.Scalar("SELECT 1 FROM applymind_facts WHERE fact_key = $k", ("$k", factKey)) is null
@@ -382,7 +358,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         return true;
     });
 
-    // ---- Reviews and conflicts -------------------------------------------------------------------------
 
     public void Resolve(string id, string action, string? answer)
     {
@@ -467,7 +442,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         AddHistory(id, now, "deleted", "accepted", Crypto.SealJson(Dek(), answer));
     }
 
-    /// <summary>"Keep both": each answer now applies only to jobs from its own computer.</summary>
     private void SplitContexts(string recordId, string? otherId, string? otherAnswer, string now)
     {
         Db.Exec("UPDATE applymind_records SET context_json = $c, updated_at = $t WHERE id = $id", ("$c", JobContext("this-computer", null, null)), ("$t", now), ("$id", recordId));
@@ -489,10 +463,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
     private void CloseReview(string id, string now) =>
         Db.Exec("UPDATE applymind_reviews SET status = 'resolved', resolved_at = $t WHERE id = $id", ("$t", now), ("$id", id));
 
-    /// <summary>
-    /// Opens a conflict unless this question already has an open review. The profile is compared at every start, so a
-    /// conflict the person already settled must not come back while both answers are still the same.
-    /// </summary>
     private void OpenConflict(string id, Dictionary<string, object?> record, string answer, string? otherAnswer, string otherOrigin, string now)
     {
         var normalized = Text(record, "normalized_question");
@@ -517,12 +487,7 @@ internal sealed class Service(Func<Store> store, string keyFile)
             ("$c", ContextOf(record["context_json"]).ToJson()), ("$oc", otherContext), ("$oo", otherOrigin), ("$t", now));
     }
 
-    // ---- Keeping up with the profile -------------------------------------------------------------------
 
-    /// <summary>
-    /// Copies saved screening answers into the knowledge store and returns the line for the log.
-    /// The first copy waits for a backup. Profile facts stay proposals until the person confirms them.
-    /// </summary>
     public string SyncFromProfile(JsonObject? profile, ProfileSync mode, Func<string?>? backup = null, bool alreadyBackedUp = false)
     {
         lock (_gate)
@@ -623,13 +588,11 @@ internal sealed class Service(Func<Store> store, string keyFile)
                 continue;
             }
             Db.Exec("UPDATE applymind_records SET deleted_at = $t, updated_at = $t WHERE id = $id", ("$t", now), ("$id", id));
-            // Without this an older export would bring the removed answer back.
             AddTombstone($"tomb_{row["source_answer_id"]}", row["source_answer_id"], row["pattern_id"], now);
             counts.Changed = true;
         }
 
         var confirmed = Db.Query("SELECT fact_key FROM applymind_facts").Select(r => Text(r, "fact_key")).ToHashSet();
-        // A fact the person turned down is offered again only after its answer changes.
         var closed = Db.Query("SELECT id, value_blob FROM applymind_proposals WHERE status <> 'proposed'")
             .ToDictionary(r => Text(r, "id"), r => Crypto.OpenText(key, Text(r, "value_blob")).Trim());
         var proposals = plan.Proposals.Where(p => !confirmed.Contains(p.FactKey) && closed.GetValueOrDefault(p.Id) != p.Value.Trim()).ToList();
@@ -650,7 +613,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         return counts;
     }
 
-    /// <summary>Turns answers the filler once wrote as verified into review items. Backs up first, and only when a row will change.</summary>
     public int HoldFillerRecords(Func<string?>? backup = null)
     {
         lock (_gate)
@@ -684,7 +646,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }
     }
 
-    // ---- Export and import -----------------------------------------------------------------------------
 
     public JsonObject ExportSection(string appVersion, bool? autoFill)
     {
@@ -700,7 +661,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
             var merged = Transfer.MergeKnowledge(Transfer.ReadSection(Db, key, "", null), incoming);
             return new PreparedImport(
                 new ImportReport(merged["added"].AsInt(), merged["merged"].AsInt(), merged["skipped"].AsInt(), merged["conflicts"].AsInt()),
-                // No lock: this runs inside the import's database transaction, which already keeps other threads out.
                 () => Transfer.WriteMerged(Db, merged, key),
                 () => { lock (_gate) TrainIfNeeded(true); });
         }
@@ -709,7 +669,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
     public sealed record ImportReport(int Added, int Merged, int Skipped, int Conflicts);
     public sealed record PreparedImport(ImportReport Report, Action Write, Action Retrain);
 
-    // ---- Training --------------------------------------------------------------------------------------
 
     private (JsonObject? Model, bool Ran) TrainIfNeeded(bool changed)
     {
@@ -739,7 +698,6 @@ internal sealed class Service(Func<Store> store, string keyFile)
     private JsonObject? ActiveModel() =>
         JsonUtil.ParseNode(Db.Scalar("SELECT artifact_json FROM applymind_models WHERE active = 1 ORDER BY trained_at DESC LIMIT 1")?.ToString()) as JsonObject;
 
-    // ---- Rows ------------------------------------------------------------------------------------------
 
     private sealed record RecordRow(string Id, string? SourceAnswerId, string PatternId, string Question, string Normalized, string Category, string Type, string OptionsJson,
         string Status, string ProvenanceJson, string ContextJson, string? Platform, string AnsweredAt, int? FreshnessDays, string Blob);
