@@ -5,7 +5,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace ApplyFlow.Desktop.Host;
 
-internal sealed class AnthropicProxy(CoreWebView2 core, string origin)
+internal sealed class AnthropicProxy(CoreWebView2 core, string origin, Func<byte[], byte[]>? rewrite = null)
 {
     private const string Api = "https://api.anthropic.com/*";
 
@@ -57,7 +57,10 @@ internal sealed class AnthropicProxy(CoreWebView2 core, string origin)
         {
             var body = new MemoryStream();
             request.Content.CopyTo(body);
-            outgoing.Content = new ByteArrayContent(body.ToArray());
+            var bytes = body.ToArray();
+            if (rewrite != null && request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+                bytes = rewrite(bytes);
+            outgoing.Content = new ByteArrayContent(bytes);
         }
         foreach (var (name, value) in request.Headers)
         {

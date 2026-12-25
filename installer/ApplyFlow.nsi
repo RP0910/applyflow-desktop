@@ -3,7 +3,7 @@ Unicode true
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "2.3.19"
+  !define VERSION "2.3.20"
 !endif
 !ifndef PUBLISHDIR
   !define PUBLISHDIR "..\publish\win-x64"

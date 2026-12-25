@@ -1,4 +1,4 @@
-// Connect several GPT chats and let ApplyFlow pick one that still has usage left.
+// Connect several GPT chats and let ApplyFlow share resume work across them.
 (() => {
   if (window.__afGptConnect) return;
   window.__afGptConnect = true;
@@ -88,6 +88,7 @@
 
   const providers = () => pool?.providers || [];
   const poolOn = () => pool?.usePool !== false;
+  const balanceOn = () => pool?.balance !== false;
 
   const tone = (state) => {
     if (state === 'ready') return 'ready';
@@ -115,17 +116,22 @@
     mounting = true;
     try {
       const usePool = poolOn();
+      const balance = balanceOn();
       view.innerHTML = `
         <h1>GPTs</h1>
-        <p class="af-lede">Connect more than one GPT. When resume generation runs, ApplyFlow uses a connected GPT that still has usage left, then tries the next one if that GPT hits a time or message limit. Manage connections here; Settings only chooses Claude API or these connected chats.</p>
+        <p class="af-lede">Connect more than one GPT. When resume generation runs, ApplyFlow shares the work across connected GPTs that still have usage left. If a GPT hits a time or message limit, the job moves to another connected GPT. Manage connections here; Settings only chooses Claude API or these connected chats.</p>
         <label class="af-toggle">
           <input type="checkbox" data-af="pool" ${usePool ? 'checked' : ''} />
-          <span><strong>Use connected GPTs for generation</strong><br /><span class="af-meta">When this is on, ApplyFlow writes with the GPTs connected on this page, in the try order below. A usage limit on one GPT moves the job to the next connected GPT.</span></span>
+          <span><strong>Use connected GPTs for generation</strong><br /><span class="af-meta">When this is on, ApplyFlow writes with the GPTs connected on this page. A usage limit on one GPT moves the job to another connected GPT.</span></span>
+        </label>
+        <label class="af-toggle">
+          <input type="checkbox" data-af="balance" ${balance ? 'checked' : ''} ${usePool ? '' : 'disabled'} />
+          <span><strong>Balance usage across GPT models</strong><br /><span class="af-meta">Each resume job goes to the connected GPT with the fewest jobs so far. With this off, ApplyFlow keeps the preference order below and switches only after a limit.</span></span>
         </label>
         ${providers().map((item, index) => `
           <div class="af-card">
             <h2><span class="af-dot ${tone(item.state)}"></span>${escapeHtml(item.label)}</h2>
-            <div class="af-meta">${escapeHtml(stateLabel(item))} · try order ${index + 1}</div>
+            <div class="af-meta">${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}${item.next && balance ? ' · next' : ''} · ${balance ? 'preference' : 'try order'} ${index + 1}</div>
             <p class="af-reason">${escapeHtml(item.detail || '')}</p>
             <div class="af-row">
               <label><input type="checkbox" data-af="enable" data-id="${escapeHtml(item.id)}" ${item.enabled ? 'checked' : ''} /> Use this GPT</label>
@@ -153,6 +159,7 @@
       else nav.removeAttribute('aria-current');
     }
     if (open) {
+      window.dispatchEvent(new CustomEvent('af-overlay', { detail: 'gpts' }));
       document.querySelectorAll('.rail-item[aria-current="page"]').forEach((el) => {
         if (el.id !== NAV_ID) el.removeAttribute('aria-current');
       });
@@ -248,19 +255,20 @@
       if (foot) bottom.insertBefore(panel, foot);
       else bottom.appendChild(panel);
     }
-    const items = providers();
-    const ready = items.filter((item) => item.state === 'ready' && item.enabled !== false).length;
+    const items = providers().filter((item) => item.enabled !== false);
+    const ready = items.filter((item) => item.state === 'ready').length;
+    const next = items.find((item) => item.next);
     panel.innerHTML = `
       <div class="af-rail-head">
-        <span>${ready}/${items.length || 0} GPTs ready</span>
+        <span>${ready}/${items.length || 0} GPTs ready${next && balanceOn() ? ` · next ${escapeHtml(next.label)}` : ''}</span>
         <button type="button" data-af-rail="manage">Manage</button>
       </div>
       ${items.map((item) => `
         <button type="button" class="af-rail-gpt" data-af-rail="open" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.detail || item.label)}">
           <span class="af-dot ${tone(item.state)}" aria-hidden="true"></span>
           <span class="af-rail-copy">
-            <span class="af-rail-name">${escapeHtml(item.label)}</span>
-            <span class="hint">${escapeHtml(stateLabel(item))}</span>
+            <span class="af-rail-name">${escapeHtml(item.label)}${item.next && balanceOn() ? ' · next' : ''}</span>
+            <span class="hint">${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}</span>
           </span>
         </button>
       `).join('')}
@@ -359,16 +367,18 @@
         </label>
         <label class="check">
           <input type="radio" name="af-resume-method" data-af-settings="pool" ${chatMethod ? 'checked' : ''} />
-          <span>Connected GPT chats<span class="hint" style="display:block">Write with the GPTs connected on the GPTs page. If one hits a usage limit, ApplyFlow tries the next connected GPT.</span></span>
+          <span>Connected GPT chats<span class="hint" style="display:block">Write with the GPTs connected on the GPTs page. Usage is shared across those GPT models.</span></span>
         </label>
       </div>
       ${chatMethod ? `
-        <p class="hint">Generation uses every enabled GPT below, in try order. Open the GPTs page to connect, reorder, or turn one off.</p>
+        <p class="hint">${balanceOn()
+          ? 'Generation shares work across every enabled GPT below, picking the one with the fewest jobs so far. Open the GPTs page to connect, reorder, or turn one off.'
+          : 'Generation uses every enabled GPT below, in try order. Open the GPTs page to connect, reorder, or turn one off.'}</p>
         <div class="af-settings-list">
           ${items.map((item, index) => `
             <div class="af-settings-item">
               <span class="af-dot ${tone(item.state)}"></span>
-              <span>${index + 1}. ${escapeHtml(item.label)} · ${escapeHtml(stateLabel(item))}${item.enabled === false ? ' · off' : ''}</span>
+              <span>${index + 1}. ${escapeHtml(item.label)} · ${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}${item.next && balanceOn() ? ' · next' : ''}${item.enabled === false ? ' · off' : ''}</span>
             </div>
           `).join('')}
         </div>
@@ -397,7 +407,7 @@
         'Connected GPT chats keep their sign-in in their own browser profiles on this computer. ApplyFlow does not receive those passwords.'],
       ['What is sent to Claude', 'What is sent to a GPT'],
       ['With Claude.ai Chat, the same resume prompt is typed into a claude.ai conversation in your signed-in session. Each job uses its own chat, titled with the company and role.',
-        'With connected GPT chats, the same resume prompt is typed into the signed-in chat ApplyFlow is using. If that GPT hits a usage limit, ApplyFlow tries the next connected GPT. Each job uses its own chat, titled with the company and role.'],
+        'With connected GPT chats, the same resume prompt is typed into the signed-in chat ApplyFlow is using. ApplyFlow shares jobs across connected GPT models, and if one GPT hits a usage limit it tries another connected GPT. Each job uses its own chat, titled with the company and role.'],
       ['Claude returns text only (JSON). The PDF is drawn on this computer by ApplyFlow’s renderer.',
         'The GPT returns text only (JSON). The PDF is drawn on this computer by ApplyFlow’s renderer.'],
       ['Touch CAPTCHAs, MFA or other multi-factor challenges, including a Claude.ai sign-in check. You sign in to Claude.ai yourself from the sidebar indicator.',
@@ -475,6 +485,7 @@
       if (!target) return;
       const action = target.getAttribute('data-af');
       if (action === 'pool') await save({ usePool: target.checked });
+      if (action === 'balance') await save({ balance: target.checked });
       if (action === 'enable') {
         const enabled = {};
         for (const item of providers()) enabled[item.id] = item.id === target.getAttribute('data-id') ? target.checked : item.enabled;
@@ -546,6 +557,9 @@
       if (!item || item.id === NAV_ID) return;
       if (open) setOpen(false);
     }, true);
+    window.addEventListener('af-overlay', (e) => {
+      if (e.detail !== 'gpts' && open) setOpen(false);
+    });
     window.applyflow?.on('gptPool:status', (next) => {
       pool = next;
       syncPoolFlag();

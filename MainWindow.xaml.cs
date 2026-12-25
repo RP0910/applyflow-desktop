@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private SiteChat? _duck;
     private SiteChat? _gemini;
     private GptPool? _gptPool;
+    private CvPrompt? _cvPrompt;
     private AutoApply.Queue? _autoQueue;
     private AutoApply.Runner? _autoApply;
     private IpcRouter? _ipc;
@@ -78,6 +79,7 @@ public partial class MainWindow : Window
             RequireAsset(Path.Combine(Paths.AssetsDir, "gemini-page.js"), "The Gemini helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "auto-apply.js"), "The Auto Apply screen helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "gpt-connect.js"), "The GPTs screen helper is missing from the C# build output.");
+            RequireAsset(Path.Combine(Paths.AssetsDir, "cv-prompt.js"), "The CV prompt screen helper is missing from the C# build output.");
             Directory.CreateDirectory(Paths.DataDir);
             _store = new Store(Path.Combine(Paths.DataDir, "applyflow.sqlite"));
             _mind = new ApplyMind.Service(() => Db, Path.Combine(Paths.DataDir, "applymind.key"));
@@ -98,6 +100,7 @@ public partial class MainWindow : Window
             StartDeepSeek();
             StartDuck();
             StartGemini();
+            _cvPrompt = new CvPrompt(() => Db);
             _gptPool = new GptPool(() => Db, [
                 new ClaudeBackend(_claude!),
                 new DeepSeekBackend(_deepseek!),
@@ -108,7 +111,7 @@ public partial class MainWindow : Window
             _autoQueue.NormalizePausedReasons();
             _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
                 (title, text) => Notify(title, text, FocusWindow));
-            _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _claude!, _deepseek!, _gptPool, _autoApply);
+            _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _claude!, _deepseek!, _gptPool, _autoApply, _cvPrompt);
             UiView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 if (start.Error is null) return;
@@ -183,9 +186,10 @@ public partial class MainWindow : Window
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "layout.js")));
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "auto-apply.js")));
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "gpt-connect.js")));
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "cv-prompt.js")));
         core.SetVirtualHostNameToFolderMapping(new Uri(UiOrigin).Host, Paths.RendererDir, CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += OnUiMessage;
-        new AnthropicProxy(core, UiOrigin).Attach();
+        new AnthropicProxy(core, UiOrigin, bytes => _cvPrompt?.ApplyApi(bytes) ?? bytes).Attach();
         core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(UiOrigin + "/", StringComparison.OrdinalIgnoreCase);
         core.NewWindowRequested += (_, e) =>
         {

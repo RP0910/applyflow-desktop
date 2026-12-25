@@ -74,6 +74,8 @@ internal sealed class GptPool
 
     public bool UsePool => Config()["usePool"].AsBool() != false;
 
+    public bool Balance => Config()["balance"].AsBool() != false;
+
     public bool Busy
     {
         get { lock (_gate) return _activeRequest is { Length: > 0 }; }
@@ -89,10 +91,14 @@ internal sealed class GptPool
         var config = Config();
         var order = Order(config);
         var enabled = Enabled(config);
+        var usage = Usage(config);
+        var nextId = NextId(config, order, enabled);
         return new
         {
             usePool = UsePool,
+            balance = Balance,
             order,
+            nextId,
             providers = order.Select(id =>
             {
                 var backend = _backends[id];
@@ -106,6 +112,8 @@ internal sealed class GptPool
                     detail = limited ? $"{backend.Label} hit a usage limit. ApplyFlow will try another connected GPT." : backend.Status.Detail,
                     checkedAt = backend.Status.CheckedAt,
                     limited,
+                    uses = usage.GetValueOrDefault(id),
+                    next = id == nextId,
                 };
             }).ToList(),
         };
@@ -115,6 +123,7 @@ internal sealed class GptPool
     {
         var current = Config();
         if (next["usePool"] is JsonNode use) current["usePool"] = use.AsBool() != false;
+        if (next["balance"] is JsonNode balance) current["balance"] = balance.AsBool() != false;
         if (next["order"] is JsonArray order)
         {
             var cleaned = order.Select(x => x.AsString() ?? "").Where(_backends.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -168,11 +177,15 @@ internal sealed class GptPool
             return ChatResult.Fail("signed_out", "Turn on at least one GPT on the GPTs page.");
 
         ChatResult? last = null;
-        foreach (var backend in PreferReady(candidates))
+        var balance = Balance;
+        foreach (var backend in Rank(candidates, balance))
         {
             if (IsLimited(backend.Id)) continue;
+            RecordUse(backend.Id);
             Note(backend.Id, requestId);
-            Progress($"Trying {backend.Label}…");
+            Progress(balance
+                ? $"Writing with {backend.Label} to keep GPT usage balanced…"
+                : $"Trying {backend.Label}…");
             ChatResult result;
             try { result = await backend.CompleteAsync(req); }
             catch (Exception e) { result = ChatResult.Fail("input", e.Message); }
@@ -204,12 +217,25 @@ internal sealed class GptPool
     public async Task<ChatResult> CompleteOrAsync(JsonObject req, Func<Task<ChatResult>> fallback) =>
         UsePool ? await CompleteAsync(req) : await fallback();
 
-    private IEnumerable<IGptBackend> PreferReady(List<IGptBackend> candidates)
+    private List<IGptBackend> Rank(List<IGptBackend> candidates, bool balance)
     {
-        foreach (var backend in candidates.Where(b => b.Status.State == "ready" && !IsLimited(b.Id)))
-            yield return backend;
-        foreach (var backend in candidates.Where(b => b.Status.State != "ready" && !IsLimited(b.Id)))
-            yield return backend;
+        var ready = candidates.Where(b => b.Status.State == "ready" && !IsLimited(b.Id));
+        var rest = candidates.Where(b => b.Status.State != "ready" && !IsLimited(b.Id));
+        if (!balance) return ready.Concat(rest).ToList();
+        var usage = Usage(Config());
+        int Uses(IGptBackend backend) => usage.GetValueOrDefault(backend.Id);
+        return ready.OrderBy(Uses).ThenBy(candidates.IndexOf)
+            .Concat(rest.OrderBy(Uses).ThenBy(candidates.IndexOf))
+            .ToList();
+    }
+
+    private string? NextId(JsonObject config, List<string> order, Dictionary<string, bool> enabled)
+    {
+        var candidates = order
+            .Where(id => enabled.GetValueOrDefault(id, true))
+            .Select(id => _backends[id])
+            .ToList();
+        return Rank(candidates, config["balance"].AsBool() != false).FirstOrDefault()?.Id;
     }
 
     private void Note(string? id, string? requestId)
@@ -241,11 +267,33 @@ internal sealed class GptPool
     {
         var saved = _store().KvGetNode(SettingsKey) as JsonObject ?? new JsonObject();
         saved["usePool"] ??= true;
+        saved["balance"] ??= true;
         saved["order"] ??= new JsonArray(DefaultOrder.Select(id => (JsonNode)id).ToArray());
         var enabled = saved["enabled"] as JsonObject ?? new JsonObject();
         foreach (var id in DefaultOrder) enabled[id] ??= true;
         saved["enabled"] = enabled;
+        saved["usage"] ??= new JsonObject();
         return saved;
+    }
+
+    private static Dictionary<string, int> Usage(JsonObject config)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var usage = config["usage"] as JsonObject ?? new JsonObject();
+        foreach (var id in DefaultOrder) counts[id] = usage[id].AsInt();
+        return counts;
+    }
+
+    private void RecordUse(string id)
+    {
+        lock (_gate)
+        {
+            var config = Config();
+            var usage = config["usage"] as JsonObject ?? new JsonObject();
+            usage[id] = usage[id].AsInt() + 1;
+            config["usage"] = usage;
+            _store().KvSet(SettingsKey, config);
+        }
     }
 
     private List<string> Order(JsonObject config)

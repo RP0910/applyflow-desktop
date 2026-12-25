@@ -55,7 +55,7 @@ The Electron project shipped `ApplyFlow-Setup-<version>.exe`. The C# release use
 powershell -File scripts/package-win.ps1
 ```
 
-That writes `release/ApplyFlow-Setup-2.3.19.exe`. The setup includes the .NET runtime, so the installed program does not need the SDK. Uninstalling removes the program and shortcuts and leaves `%APPDATA%\ApplyFlow` in place.
+That writes `release/ApplyFlow-Setup-2.3.20.exe`. The setup includes the .NET runtime, so the installed program does not need the SDK. Uninstalling removes the program and shortcuts and leaves `%APPDATA%\ApplyFlow` in place.
 
 ## Publish a folder you can copy
 

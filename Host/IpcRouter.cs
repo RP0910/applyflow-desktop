@@ -12,7 +12,7 @@ using ApplyFlow.Desktop.Data;
 
 namespace ApplyFlow.Desktop.Host;
 
-internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude, DeepSeekChat deepseek, GptPool gptPool, AutoApply.Runner autoApply)
+internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude, DeepSeekChat deepseek, GptPool gptPool, AutoApply.Runner autoApply, CvPrompt cvPrompt)
 {
     private const string Openable = @"\.(pdf|docx?|txt|md|json|csv)$";
     private const string FallbackSyncError = "ApplyMind could not store that answer. Your Screening Q&A answer was saved.";
@@ -31,9 +31,19 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
 
         switch (method)
         {
-            case "kv.get": return Db.KvGet(S(0));
-            case "kv.set": SetValue(S(0), A(1)); return null;
-            case "kv.remove": Db.KvRemove(S(0)); return null;
+            case "kv.get":
+                if (string.Equals(S(0), CvPrompt.SettingsKey, StringComparison.Ordinal)) return cvPrompt.PublicRecord();
+                return Db.KvGet(S(0));
+            case "kv.set":
+                if (string.Equals(S(0), CvPrompt.SettingsKey, StringComparison.Ordinal))
+                    throw new InvalidOperationException("The CV prompt can only be changed from the password-protected CV prompt tab.");
+                SetValue(S(0), A(1));
+                return null;
+            case "kv.remove":
+                if (string.Equals(S(0), CvPrompt.SettingsKey, StringComparison.Ordinal))
+                    throw new InvalidOperationException("The CV prompt can only be changed from the password-protected CV prompt tab.");
+                Db.KvRemove(S(0));
+                return null;
             case "secret.get": return GetSecret();
             case "secret.set": SetSecret(S(0)); return null;
             case "secret.remove": Db.KvRemove(Paths.SecretKey); return null;
@@ -152,7 +162,7 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
                 if (gptPool.UsePool) gptPool.Cancel(S(0));
                 else claude.Cancel(S(0));
                 return null;
-            case "claudeChat.complete": return await gptPool.CompleteOrAsync(O(0), () => claude.CompleteAsync(O(0)));
+            case "claudeChat.complete": return await gptPool.CompleteOrAsync(WithCvPrompt(O(0)), () => claude.CompleteAsync(WithCvPrompt(O(0))));
 
             case "deepseekChat.status": return deepseek.Status;
             case "deepseekChat.open": deepseek.OpenLogin(); return null;
@@ -161,13 +171,24 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
                 if (gptPool.UsePool) gptPool.Cancel(S(0));
                 else deepseek.Cancel(S(0));
                 return null;
-            case "deepseekChat.complete": return await gptPool.CompleteOrAsync(O(0), () => deepseek.CompleteAsync(O(0)));
+            case "deepseekChat.complete": return await gptPool.CompleteOrAsync(WithCvPrompt(O(0)), () => deepseek.CompleteAsync(WithCvPrompt(O(0))));
 
             case "gptPool.status": return gptPool.Snapshot();
             case "gptPool.save": return gptPool.Save(O(0));
             case "gptPool.open": gptPool.Open(S(0)); return null;
             case "gptPool.signOut": await gptPool.SignOutAsync(S(0)); return gptPool.Snapshot();
-            case "gptPool.complete": return await gptPool.CompleteAsync(O(0));
+            case "gptPool.complete": return await gptPool.CompleteAsync(WithCvPrompt(O(0)));
+
+            case "cvPrompt.status": return cvPrompt.Snapshot();
+            case "cvPrompt.setPassword": return cvPrompt.SetPassword(O(0));
+            case "cvPrompt.changePassword": return cvPrompt.ChangePassword(O(0));
+            case "cvPrompt.unlock": return cvPrompt.Unlock(S(0));
+            case "cvPrompt.lock": return cvPrompt.Lock();
+            case "cvPrompt.reveal": return cvPrompt.Reveal(S(0));
+            case "cvPrompt.revealBuiltin": return cvPrompt.RevealBuiltin(S(0));
+            case "cvPrompt.save": return cvPrompt.Save(O(0));
+            case "cvPrompt.clear": return cvPrompt.Clear(S(0));
+            case "cvPrompt.download": return cvPrompt.Download(S(0));
             case "gptPool.cancel": gptPool.Cancel(S(0)); return null;
 
             case "autoApply.status": return autoApply.Status();
@@ -180,6 +201,12 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         }
     }
 
+
+    private JsonObject WithCvPrompt(JsonObject req)
+    {
+        cvPrompt.ApplyChat(req);
+        return req;
+    }
 
     private void SetValue(string key, JsonNode? value)
     {
