@@ -13,7 +13,7 @@
     <NoWarn>$(NoWarn);WFO0003;WFAC010</NoWarn>
     <AssemblyName>ApplyFlow</AssemblyName>
     <RootNamespace>ApplyFlow.Desktop</RootNamespace>
-    <Version>2.3.20</Version>
+    <Version>2.3.21</Version>
     <Product>ApplyFlow</Product>
   </PropertyGroup>
 

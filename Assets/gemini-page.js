@@ -73,7 +73,14 @@ globalThis.__afGemini = (function () {
     return !composer() && /sign in/i.test(pageText()) && /gemini/i.test(pageText());
   }
   function usageLimited() {
-    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|you.?ve reached your limit|try again later|limit resets/i.test(pageText());
+    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|you.?ve reached your limit|try again later|limit resets/i.test(limitText());
+  }
+  function limitText() {
+    var clone = document.body ? document.body.cloneNode(true) : null;
+    if (!clone) return dialogText();
+    var drop = clone.querySelectorAll('model-response, message-content, .model-response-text, [data-message-author-role], textarea, [contenteditable="true"], pre, code');
+    for (var i = 0; i < drop.length; i++) drop[i].remove();
+    return (clone.innerText || '') + '\n' + dialogText();
   }
   function assistant() {
     var selectors = [

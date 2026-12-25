@@ -61,8 +61,12 @@ internal sealed class GptPool
     private readonly Action<string, object?> _emit;
     private readonly Dictionary<string, DateTimeOffset> _limitedUntil = [];
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _run = new(1, 1);
     private string? _activeId;
     private string? _activeRequest;
+    private string? _stickTitle;
+    private string? _stickId;
+    private DateTimeOffset _stickUntil;
     private DateTimeOffset _quietUntil;
 
     public GptPool(Func<Store> store, IEnumerable<IGptBackend> backends, Action<string, object?> emit)
@@ -166,7 +170,15 @@ internal sealed class GptPool
     public async Task<ChatResult> CompleteAsync(JsonObject req)
     {
         if (!UsePool) return ChatResult.Fail("input", "GPT pool is turned off.");
+        await _run.WaitAsync();
+        try { return await CompleteCoreAsync(req); }
+        finally { _run.Release(); }
+    }
+
+    private async Task<ChatResult> CompleteCoreAsync(JsonObject req)
+    {
         var requestId = req["requestId"].AsString() ?? "";
+        var title = (req["title"].AsString() ?? "").Trim();
         var config = Config();
         var enabled = Enabled(config);
         var candidates = Order(config)
@@ -178,20 +190,21 @@ internal sealed class GptPool
 
         ChatResult? last = null;
         var balance = Balance;
-        foreach (var backend in Rank(candidates, balance))
+        var jobKey = JobKey(title);
+        foreach (var backend in Rank(candidates, balance, jobKey))
         {
             if (IsLimited(backend.Id)) continue;
-            RecordUse(backend.Id);
             Note(backend.Id, requestId);
-            Progress(balance
-                ? $"Writing with {backend.Label} to keep GPT usage balanced…"
-                : $"Trying {backend.Label}…");
+            Progress($"Writing with {backend.Label}…");
             ChatResult result;
             try { result = await backend.CompleteAsync(req); }
             catch (Exception e) { result = ChatResult.Fail("input", e.Message); }
+            result = ResumeJson.Normalize(result, req);
             if (result.Ok)
             {
+                RecordUse(backend.Id);
                 ClearLimit(backend.Id);
+                Remember(jobKey, backend.Id, retry: true);
                 Note(null, null);
                 RestoreChatStatus();
                 return result with { Model = result.Model ?? backend.Id };
@@ -203,7 +216,15 @@ internal sealed class GptPool
                 RestoreChatStatus();
                 return result;
             }
+            var stayOnGpt = (result.Detail ?? "").Contains("usable resume JSON", StringComparison.OrdinalIgnoreCase);
             if (result.Code == "limit") HoldLimit(backend.Id);
+            Remember(jobKey, backend.Id, retry: stayOnGpt || result.Code is not ("limit" or "signed_out" or "challenge"));
+            if (stayOnGpt)
+            {
+                Note(null, null);
+                RestoreChatStatus();
+                return result;
+            }
             Progress($"{backend.Label} could not finish ({result.Detail ?? result.Code}). Trying the next connected GPT…");
         }
 
@@ -215,18 +236,64 @@ internal sealed class GptPool
     }
 
     public async Task<ChatResult> CompleteOrAsync(JsonObject req, Func<Task<ChatResult>> fallback) =>
-        UsePool ? await CompleteAsync(req) : await fallback();
+        ResumeJson.Normalize(UsePool ? await CompleteAsync(req) : await fallback(), req);
 
-    private List<IGptBackend> Rank(List<IGptBackend> candidates, bool balance)
+    private List<IGptBackend> Rank(List<IGptBackend> candidates, bool balance, string title)
     {
         var ready = candidates.Where(b => b.Status.State == "ready" && !IsLimited(b.Id));
         var rest = candidates.Where(b => b.Status.State != "ready" && !IsLimited(b.Id));
-        if (!balance) return ready.Concat(rest).ToList();
-        var usage = Usage(Config());
-        int Uses(IGptBackend backend) => usage.GetValueOrDefault(backend.Id);
-        return ready.OrderBy(Uses).ThenBy(candidates.IndexOf)
-            .Concat(rest.OrderBy(Uses).ThenBy(candidates.IndexOf))
-            .ToList();
+        List<IGptBackend> ranked;
+        if (!balance) ranked = ready.Concat(rest).ToList();
+        else
+        {
+            var usage = Usage(Config());
+            int Uses(IGptBackend backend) => usage.GetValueOrDefault(backend.Id);
+            ranked = ready.OrderBy(Uses).ThenBy(candidates.IndexOf)
+                .Concat(rest.OrderBy(Uses).ThenBy(candidates.IndexOf))
+                .ToList();
+        }
+        if (StickId(JobKey(title)) is { } stick && ranked.FindIndex(b => b.Id == stick) is var at && at > 0)
+        {
+            var keep = ranked[at];
+            ranked.RemoveAt(at);
+            ranked.Insert(0, keep);
+        }
+        return ranked;
+    }
+
+    private string? StickId(string title)
+    {
+        lock (_gate)
+        {
+            if (title.Length == 0 || _stickId is null || DateTimeOffset.UtcNow > _stickUntil) return null;
+            return string.Equals(_stickTitle, title, StringComparison.OrdinalIgnoreCase) ? _stickId : null;
+        }
+    }
+
+    private static string JobKey(string title)
+    {
+        var text = (title ?? "").Trim();
+        if (text.StartsWith("Research — ", StringComparison.OrdinalIgnoreCase)) text = text["Research — ".Length..].Trim();
+        else if (text.StartsWith("Research - ", StringComparison.OrdinalIgnoreCase)) text = text["Research - ".Length..].Trim();
+        else if (text.StartsWith("Titles — ", StringComparison.OrdinalIgnoreCase)) text = text["Titles — ".Length..].Trim();
+        else if (text.StartsWith("Titles - ", StringComparison.OrdinalIgnoreCase)) text = text["Titles - ".Length..].Trim();
+        return text;
+    }
+
+    private void Remember(string title, string id, bool retry)
+    {
+        lock (_gate)
+        {
+            if (!retry || title.Length == 0)
+            {
+                _stickTitle = null;
+                _stickId = null;
+                return;
+            }
+            _stickTitle = title;
+            _stickId = id;
+            _stickUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+        }
     }
 
     private string? NextId(JsonObject config, List<string> order, Dictionary<string, bool> enabled)
@@ -235,7 +302,7 @@ internal sealed class GptPool
             .Where(id => enabled.GetValueOrDefault(id, true))
             .Select(id => _backends[id])
             .ToList();
-        return Rank(candidates, config["balance"].AsBool() != false).FirstOrDefault()?.Id;
+        return Rank(candidates, config["balance"].AsBool() != false, "").FirstOrDefault()?.Id;
     }
 
     private void Note(string? id, string? requestId)

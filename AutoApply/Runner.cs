@@ -345,9 +345,9 @@ internal sealed class Runner(
 
     private async Task<(string Status, string? Reason)> WaitForApplyEndAsync(CancellationToken cancel)
     {
-        var deadline = Environment.TickCount64 + 240_000;
+        var started = Environment.TickCount64;
         var submitted = false;
-        while (Environment.TickCount64 < deadline)
+        while (Environment.TickCount64 - started < 15 * 60_000)
         {
             cancel.ThrowIfCancellationRequested();
             var panel = await ui.ReadAsync();

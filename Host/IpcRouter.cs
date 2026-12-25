@@ -162,7 +162,7 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
                 if (gptPool.UsePool) gptPool.Cancel(S(0));
                 else claude.Cancel(S(0));
                 return null;
-            case "claudeChat.complete": return await gptPool.CompleteOrAsync(WithCvPrompt(O(0)), () => claude.CompleteAsync(WithCvPrompt(O(0))));
+            case "claudeChat.complete": return await FinishChat(WithCvPrompt(O(0)), req => gptPool.CompleteOrAsync(req, () => claude.CompleteAsync(req)));
 
             case "deepseekChat.status": return deepseek.Status;
             case "deepseekChat.open": deepseek.OpenLogin(); return null;
@@ -171,13 +171,13 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
                 if (gptPool.UsePool) gptPool.Cancel(S(0));
                 else deepseek.Cancel(S(0));
                 return null;
-            case "deepseekChat.complete": return await gptPool.CompleteOrAsync(WithCvPrompt(O(0)), () => deepseek.CompleteAsync(WithCvPrompt(O(0))));
+            case "deepseekChat.complete": return await FinishChat(WithCvPrompt(O(0)), req => gptPool.CompleteOrAsync(req, () => deepseek.CompleteAsync(req)));
 
             case "gptPool.status": return gptPool.Snapshot();
             case "gptPool.save": return gptPool.Save(O(0));
             case "gptPool.open": gptPool.Open(S(0)); return null;
             case "gptPool.signOut": await gptPool.SignOutAsync(S(0)); return gptPool.Snapshot();
-            case "gptPool.complete": return await gptPool.CompleteAsync(WithCvPrompt(O(0)));
+            case "gptPool.complete": return await FinishChat(WithCvPrompt(O(0)), gptPool.CompleteAsync);
 
             case "cvPrompt.status": return cvPrompt.Snapshot();
             case "cvPrompt.setPassword": return cvPrompt.SetPassword(O(0));
@@ -207,6 +207,9 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         cvPrompt.ApplyChat(req);
         return req;
     }
+
+    private static async Task<ChatResult> FinishChat(JsonObject req, Func<JsonObject, Task<ChatResult>> run) =>
+        ResumeJson.Normalize(await run(req), req);
 
     private void SetValue(string key, JsonNode? value)
     {

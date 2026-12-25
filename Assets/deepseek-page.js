@@ -71,7 +71,17 @@ globalThis.__afDeepSeek = (function () {
     return !composer() && /log in|sign in/i.test(pageText()) && /phone number|email address|password/i.test(pageText());
   }
   function usageLimited() {
-    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|try again later/i.test(pageText());
+    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|try again later/i.test(limitText());
+  }
+  function promptTooLong() {
+    return /content is too long|please shorten it/i.test(pageText());
+  }
+  function limitText() {
+    var clone = document.body ? document.body.cloneNode(true) : null;
+    if (!clone) return dialogText();
+    var drop = clone.querySelectorAll('.ds-markdown, .ds-think-content, [data-message-author-role], textarea, [contenteditable="true"]');
+    for (var i = 0; i < drop.length; i++) drop[i].remove();
+    return (clone.innerText || '') + '\n' + dialogText();
   }
   function assistant() {
     var nodes = document.querySelectorAll('.ds-markdown');
@@ -107,7 +117,8 @@ globalThis.__afDeepSeek = (function () {
       model: 'deepseek',
       challenge: challenge(),
       signedOut: signedOut(),
-      usageLimited: usageLimited()
+      usageLimited: usageLimited(),
+      promptTooLong: promptTooLong()
     };
   }
   function setValue(el, text) {

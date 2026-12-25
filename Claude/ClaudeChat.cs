@@ -701,7 +701,6 @@ internal sealed class ClaudeChat
             snap = await SnapAsync(tab);
             if (snap.Challenge) return ChatResult.Fail("challenge", Challenge);
             if (snap.SignedOut) return ChatResult.Fail("signed_out", "Claude.ai signed out while writing. Sign in again from the sidebar.");
-            if (snap.UsageLimited) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
             var body = ClaudeReply.Body(snap.Assistant, job.Prompt);
             if (snap.Stop || (body.Length > 0 ? body : ClaudeReply.Flat(snap.Assistant)) is { Length: >= 24 } text && text != prior) saw = true;
 
@@ -725,10 +724,12 @@ internal sealed class ClaudeChat
             stable = json != null && json == lastJson ? stable + 1 : 0;
             lastJson = json;
             if (json != null && stable >= (snap.Stop ? 1 : 2)) return ChatResult.Answer(json, snap.Model);
+            if (snap.UsageLimited && json is null) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
             await Delay(700);
         }
 
         if (JsonOnPage() is { } late) return ChatResult.Answer(late, snap.Model);
+        if (snap.UsageLimited) return ChatResult.Fail("limit", "Claude.ai is out of messages on this account. Wait until the Free plan resets, then try again.");
         if (saw && snap.Stop && snap.Assistant.Contains('{'))
             return ChatResult.Fail("input", "Claude.ai stopped but the resume JSON looks incomplete. Wait until the reply fully finishes on Claude.ai, then try Tailor again.");
         var conversation = api.Ok ? $"{api.Text.Length} chars, done={api.Done}, samePrompt={api.Answers(job.Prompt)}" : api.Why;

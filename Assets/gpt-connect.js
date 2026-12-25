@@ -119,14 +119,14 @@
       const balance = balanceOn();
       view.innerHTML = `
         <h1>GPTs</h1>
-        <p class="af-lede">Connect more than one GPT. When resume generation runs, ApplyFlow shares the work across connected GPTs that still have usage left. If a GPT hits a time or message limit, the job moves to another connected GPT. Manage connections here; Settings only chooses Claude API or these connected chats.</p>
+        <p class="af-lede">Connect more than one GPT. Balancing chooses which GPT starts a new job. That job stays with the same GPT until the reply is finished. If a GPT hits a message limit or cannot finish, the job moves to another connected GPT. Manage connections here; Settings only chooses Claude API or these connected chats.</p>
         <label class="af-toggle">
           <input type="checkbox" data-af="pool" ${usePool ? 'checked' : ''} />
           <span><strong>Use connected GPTs for generation</strong><br /><span class="af-meta">When this is on, ApplyFlow writes with the GPTs connected on this page. A usage limit on one GPT moves the job to another connected GPT.</span></span>
         </label>
         <label class="af-toggle">
           <input type="checkbox" data-af="balance" ${balance ? 'checked' : ''} ${usePool ? '' : 'disabled'} />
-          <span><strong>Balance usage across GPT models</strong><br /><span class="af-meta">Each resume job goes to the connected GPT with the fewest jobs so far. With this off, ApplyFlow keeps the preference order below and switches only after a limit.</span></span>
+          <span><strong>Balance usage across GPT models</strong><br /><span class="af-meta">New jobs can start on the connected GPT with the fewest finished jobs. A job that already has a reply stays with that GPT. With this off, ApplyFlow keeps the preference order below and switches only after a limit.</span></span>
         </label>
         ${providers().map((item, index) => `
           <div class="af-card">
@@ -372,7 +372,7 @@
       </div>
       ${chatMethod ? `
         <p class="hint">${balanceOn()
-          ? 'Generation shares work across every enabled GPT below, picking the one with the fewest jobs so far. Open the GPTs page to connect, reorder, or turn one off.'
+          ? 'New jobs can start on the enabled GPT with the fewest finished jobs. A job keeps the GPT that already wrote its reply. Open the GPTs page to connect, reorder, or turn one off.'
           : 'Generation uses every enabled GPT below, in try order. Open the GPTs page to connect, reorder, or turn one off.'}</p>
         <div class="af-settings-list">
           ${items.map((item, index) => `
@@ -407,7 +407,7 @@
         'Connected GPT chats keep their sign-in in their own browser profiles on this computer. ApplyFlow does not receive those passwords.'],
       ['What is sent to Claude', 'What is sent to a GPT'],
       ['With Claude.ai Chat, the same resume prompt is typed into a claude.ai conversation in your signed-in session. Each job uses its own chat, titled with the company and role.',
-        'With connected GPT chats, the same resume prompt is typed into the signed-in chat ApplyFlow is using. ApplyFlow shares jobs across connected GPT models, and if one GPT hits a usage limit it tries another connected GPT. Each job uses its own chat, titled with the company and role.'],
+        'With connected GPT chats, the same resume prompt is typed into the signed-in chat ApplyFlow is using. Balancing chooses which GPT starts a job, and that job stays with the same GPT. If one GPT hits a usage limit or cannot finish, ApplyFlow tries another connected GPT. Each job uses its own chat, titled with the company and role.'],
       ['Claude returns text only (JSON). The PDF is drawn on this computer by ApplyFlow’s renderer.',
         'The GPT returns text only (JSON). The PDF is drawn on this computer by ApplyFlow’s renderer.'],
       ['Touch CAPTCHAs, MFA or other multi-factor challenges, including a Claude.ai sign-in check. You sign in to Claude.ai yourself from the sidebar indicator.',

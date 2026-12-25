@@ -525,17 +525,18 @@ internal sealed class SiteChat
             snap = await SnapAsync(tab);
             if (snap.Challenge) return ChatResult.Fail("challenge", Challenge);
             if (snap.SignedOut && !_site.AllowAnonymous) return ChatResult.Fail("signed_out", $"{_site.Label} signed out while writing. Connect it again on the GPTs page.");
-            if (snap.UsageLimited) return ChatResult.Fail("limit", $"{_site.Label} is out of messages on this account. ApplyFlow will try another connected GPT.");
             var body = ClaudeReply.Body(snap.Assistant, job.Prompt);
             if (snap.Stop || (body.Length > 0 ? body : ClaudeReply.Flat(snap.Assistant)) is { Length: >= 24 } text && text != prior) saw = true;
             var json = JsonOnPage();
             stable = json != null && json == lastJson ? stable + 1 : 0;
             lastJson = json;
             if (json != null && stable >= (snap.Stop ? 1 : 2)) return ChatResult.Answer(json, _site.Model);
+            if (snap.UsageLimited && json is null) return ChatResult.Fail("limit", $"{_site.Label} is out of messages on this account. ApplyFlow will try another connected GPT.");
             await Task.Delay(700);
         }
 
         if (JsonOnPage() is { } late) return ChatResult.Answer(late, _site.Model);
+        if (snap.UsageLimited) return ChatResult.Fail("limit", $"{_site.Label} is out of messages on this account. ApplyFlow will try another connected GPT.");
         return ChatResult.Fail("timeout", saw
             ? $"{_site.Label} finished on screen but ApplyFlow could not read the JSON. Try Tailor again."
             : $"{_site.Label} did not start a reply.");

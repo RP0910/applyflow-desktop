@@ -58,6 +58,20 @@ globalThis.__afClaude = (function () {
   function dialogText() {
     return queryAll('[role="dialog"], [aria-modal="true"]').map(function (el) { return el.innerText || ''; }).join('\n');
   }
+  function limitText() {
+    var parts = [dialogText()];
+    var nodes = queryAll('[role="alert"], [data-testid*="limit" i], [data-testid*="upsell" i]');
+    for (var i = 0; i < nodes.length; i++) parts.push(nodes[i].innerText || '');
+    try {
+      var clone = document.body ? document.body.cloneNode(true) : null;
+      if (clone) {
+        var drop = clone.querySelectorAll('[data-testid*="user-message"], [data-testid*="assistant-message"], .font-claude-message, .font-claude-response, .standard-markdown, pre, code, [contenteditable="true"]');
+        for (var j = 0; j < drop.length; j++) drop[j].remove();
+        parts.push(clone.innerText || '');
+      }
+    } catch (e) {}
+    return parts.join('\n');
+  }
   function challenge() {
     if (queryAll('iframe[src*="captcha" i], iframe[src*="hcaptcha" i], iframe[src*="recaptcha" i], iframe[src*="challenges.cloudflare" i]').length) return true;
     return /verify you are human|unusual activity|security check/i.test(dialogText());
@@ -376,7 +390,7 @@ globalThis.__afClaude = (function () {
       model: modelLabel(),
       challenge: challenge(),
       signedOut: signedOut(),
-      usageLimited: /out of free messages|hit your .{0,48}limit|message limit|usage limit/i.test(dialogText() + '\n' + ((document.body && document.body.innerText) || '')),
+      usageLimited: /out of free messages|hit your .{0,48}limit|message limit|usage limit/i.test(limitText()),
       chatId: chatId()
     };
   }

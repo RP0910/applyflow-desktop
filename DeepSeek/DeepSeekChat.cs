@@ -421,8 +421,16 @@ internal sealed class DeepSeekChat
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (attempt > 0) await Task.Delay(600);
-            if ((await tab.RunAsync("globalThis.__afDeepSeek.clickSend()", userGesture: true)).AsBool() == true) return null;
+            if ((await tab.RunAsync("globalThis.__afDeepSeek.clickSend()", userGesture: true)).AsBool() == true)
+            {
+                await Task.Delay(800);
+                if ((await SnapAsync(tab)).PromptTooLong)
+                    return ChatResult.Fail("input", "DeepSeek Chat rejected the prompt because it is too long.");
+                return null;
+            }
         }
+        if ((await SnapAsync(tab)).PromptTooLong)
+            return ChatResult.Fail("input", "DeepSeek Chat rejected the prompt because it is too long.");
         return ChatResult.Fail("input", "DeepSeek Chat did not enable Send. Sign in again from the sidebar if the session expired.");
     }
 
@@ -452,17 +460,20 @@ internal sealed class DeepSeekChat
             snap = await SnapAsync(tab);
             if (snap.Challenge) return ChatResult.Fail("challenge", Challenge);
             if (snap.SignedOut) return ChatResult.Fail("signed_out", "DeepSeek Chat signed out while writing. Sign in again from the sidebar.");
-            if (snap.UsageLimited) return ChatResult.Fail("limit", "DeepSeek Chat is out of messages on this account. Wait, then try again.");
             var body = ClaudeReply.Body(snap.Assistant, job.Prompt);
             if (snap.Stop || (body.Length > 0 ? body : ClaudeReply.Flat(snap.Assistant)) is { Length: >= 24 } text && text != prior) saw = true;
             var json = JsonOnPage();
             stable = json != null && json == lastJson ? stable + 1 : 0;
             lastJson = json;
             if (json != null && stable >= (snap.Stop ? 1 : 2)) return ChatResult.Answer(json, "deepseek");
+            if (snap.PromptTooLong && json is null) return ChatResult.Fail("input", "DeepSeek Chat rejected the prompt because it is too long.");
+            if (snap.UsageLimited && json is null) return ChatResult.Fail("limit", "DeepSeek Chat is out of messages on this account. Wait, then try again.");
             await Task.Delay(700);
         }
 
         if (JsonOnPage() is { } late) return ChatResult.Answer(late, "deepseek");
+        if (snap.PromptTooLong) return ChatResult.Fail("input", "DeepSeek Chat rejected the prompt because it is too long.");
+        if (snap.UsageLimited) return ChatResult.Fail("limit", "DeepSeek Chat is out of messages on this account. Wait, then try again.");
         return ChatResult.Fail("timeout", saw
             ? "DeepSeek finished on screen but ApplyFlow could not read the JSON. Try Tailor again."
             : "DeepSeek did not start a reply.");

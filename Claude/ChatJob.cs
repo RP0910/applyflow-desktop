@@ -50,12 +50,17 @@ internal sealed record ChatJob(string RequestId, string Prompt, string Title, in
             ? null
             : new ModelChoice(id, name.Length > 0 ? name : id, effort is "low" or "medium" or "high" ? effort : "model_default");
         var timeout = req["timeoutMs"].AsInt();
-        return new ChatJob(
+        var prompt = req["prompt"].AsString() ?? "";
+        var title = Text("title") is { Length: > 0 } named ? named : "Company — Role";
+        var job = new ChatJob(
             req["requestId"].AsString() ?? "",
-            req["prompt"].AsString() ?? "",
-            Text("title") is { Length: > 0 } title ? title : "Company — Role",
+            prompt,
+            title,
             Math.Clamp(timeout == 0 ? 180_000 : timeout, 30_000, 10 * 60_000),
             model);
+        return job.Kind == ChatKind.Resume
+            ? job with { TimeoutMs = Math.Max(job.TimeoutMs, 8 * 60_000) }
+            : job;
     }
 }
 
@@ -74,7 +79,7 @@ internal sealed class ChatSlots(Func<long> now)
     public void Clear() => _slots.Clear();
 }
 
-internal sealed record PageSnap(string Href, bool Composer, bool Stop, string Assistant, bool Fresh, string Model, bool Challenge, bool SignedOut, bool UsageLimited, bool Unavailable = false)
+internal sealed record PageSnap(string Href, bool Composer, bool Stop, string Assistant, bool Fresh, string Model, bool Challenge, bool SignedOut, bool UsageLimited, bool Unavailable = false, bool PromptTooLong = false)
 {
     public bool SignedIn => Composer && !SignedOut && !Challenge && !Unavailable && ClaudeSite.IsClaudeUrl(Href) && !OnSignInPage(Href);
 
@@ -87,7 +92,7 @@ internal sealed record PageSnap(string Href, bool Composer, bool Stop, string As
         return new PageSnap(
             r["href"].AsString() ?? href, Is("composer"), Is("stop"), r["assistant"].AsString() ?? "",
             Is("fresh"),
-            r["model"].AsString() is { Length: > 0 } model ? model : "claude.ai", Is("challenge"), Is("signedOut"), Is("usageLimited"), Is("unavailable"));
+            r["model"].AsString() is { Length: > 0 } model ? model : "claude.ai", Is("challenge"), Is("signedOut"), Is("usageLimited"), Is("unavailable"), Is("promptTooLong"));
     }
 
     public static bool OnSignInPage(string href) =>
