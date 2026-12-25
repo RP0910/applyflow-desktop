@@ -11,7 +11,7 @@ internal static class ScriptDialogs
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.ScriptDialogOpening += (_, e) =>
         {
-            if (e.Kind == CoreWebView2ScriptDialogKind.Beforeunload)
+            if (e.Kind is CoreWebView2ScriptDialogKind.Beforeunload or CoreWebView2ScriptDialogKind.Alert)
             {
                 e.Accept();
                 return;

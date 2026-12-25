@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using ApplyFlow.Desktop.ApplyMind;
+using ApplyFlow.Desktop.Claude;
 using ApplyFlow.Desktop.Data;
 using ApplyFlow.Desktop.Host;
 
@@ -161,10 +162,27 @@ internal sealed class CvPrompt(Func<Store> store)
 
     public void ApplyChat(JsonObject req)
     {
+        if (req["basePrompt"] is null) req["basePrompt"] = req["prompt"].AsString() ?? "";
         if (CustomText() is not { } custom) return;
         var prompt = req["prompt"].AsString() ?? "";
         if (RewriteChat(prompt, custom) is { } next) req["prompt"] = next;
     }
+
+    public IEnumerable<string> ChatFallbacks(JsonObject req)
+    {
+        var current = req["prompt"].AsString() ?? "";
+        var basis = req["basePrompt"].AsString() ?? current;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { current };
+        if (CompactChat(basis) is { } compact && seen.Add(compact))
+            yield return compact;
+        if (RewriteChat(basis, Builtin()) is { } builtin && seen.Add(builtin))
+            yield return builtin;
+        if (ContractOnly(basis) is { } contract && seen.Add(contract))
+            yield return contract;
+    }
+
+    public static bool PromptTooLong(ChatResult result) =>
+        !result.Ok && (result.Detail ?? "").Contains("too long", StringComparison.OrdinalIgnoreCase);
 
     public byte[] ApplyApi(byte[] body)
     {
@@ -310,6 +328,23 @@ internal sealed class CvPrompt(Func<Store> store)
         if (!prompt.Contains("<CANDIDATE>", StringComparison.Ordinal) && !prompt.Contains("JOB DESCRIPTION", StringComparison.Ordinal))
             return null;
         return custom + "\n\n" + prompt[at..];
+    }
+
+    private static string? ContractOnly(string prompt)
+    {
+        var at = prompt.IndexOf(Contract, StringComparison.Ordinal);
+        if (at < 0) return null;
+        if (!prompt.Contains("<CANDIDATE>", StringComparison.Ordinal) && !prompt.Contains("JOB DESCRIPTION", StringComparison.Ordinal))
+            return null;
+        return prompt[at..];
+    }
+
+    public string? CompactChat(string prompt)
+    {
+        var contract = ContractOnly(prompt);
+        if (contract is null) return null;
+        const string schema = "Return one JSON object only, with no markdown and no text before or after the JSON. Use exactly these keys: company_name, role_title, subtitle, summary, cover_letter, skill_groups, additional_categories, experience. skill_groups and additional_categories are arrays of {category, items}. experience is an array of {company, role_title, location, dates, role_description, bullets}. dates is one string such as Jan 2020 – Present. summary is the professional summary. Do not use professional_summary, start_date, end_date, group, or skills as top-level keys.\n\n";
+        return schema + contract;
     }
 
     private static bool RewriteSystem(JsonNode system, string custom)

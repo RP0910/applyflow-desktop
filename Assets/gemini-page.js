@@ -3,7 +3,7 @@ globalThis.__afGemini = (function () {
   function visible(el) {
     if (!el || !el.getBoundingClientRect) return false;
     var r = el.getBoundingClientRect();
-    return r.width > 40 && r.height > 12;
+    return r.width >= 16 && r.height >= 16;
   }
   function composer() {
     var nodes = [
@@ -54,7 +54,7 @@ globalThis.__afGemini = (function () {
   }
   function challenge() {
     if (document.querySelector('iframe[src*="captcha" i], iframe[src*="hcaptcha" i], iframe[src*="recaptcha" i], iframe[src*="challenges.cloudflare" i]')) return true;
-    return /verify you are human|unusual activity|security check|one more step before you proceed/i.test(pageText());
+    return /verify you are human|unusual activity|security check|one more step before you proceed/i.test(limitText());
   }
   function unavailable() {
     return /currently supported in your country|not available in your country/i.test(pageText());
@@ -78,7 +78,7 @@ globalThis.__afGemini = (function () {
   function limitText() {
     var clone = document.body ? document.body.cloneNode(true) : null;
     if (!clone) return dialogText();
-    var drop = clone.querySelectorAll('model-response, message-content, .model-response-text, [data-message-author-role], textarea, [contenteditable="true"], pre, code');
+    var drop = clone.querySelectorAll('user-query, .user-query, model-response, message-content, .model-response-text, [data-message-author-role], textarea, [contenteditable="true"], pre, code');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
     return (clone.innerText || '') + '\n' + dialogText();
   }
@@ -160,12 +160,7 @@ globalThis.__afGemini = (function () {
   }
   function clickSend() {
     var button = sendButton();
-    if (!button) {
-      var el = composer();
-      if (!el) return false;
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-      return true;
-    }
+    if (!button) return false;
     button.click();
     return true;
   }

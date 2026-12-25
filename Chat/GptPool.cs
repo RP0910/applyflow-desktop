@@ -59,6 +59,7 @@ internal sealed class GptPool
     private readonly Func<Store> _store;
     private readonly Dictionary<string, IGptBackend> _backends;
     private readonly Action<string, object?> _emit;
+    private readonly CvPrompt _cvPrompt;
     private readonly Dictionary<string, DateTimeOffset> _limitedUntil = [];
     private readonly object _gate = new();
     private readonly SemaphoreSlim _run = new(1, 1);
@@ -69,11 +70,12 @@ internal sealed class GptPool
     private DateTimeOffset _stickUntil;
     private DateTimeOffset _quietUntil;
 
-    public GptPool(Func<Store> store, IEnumerable<IGptBackend> backends, Action<string, object?> emit)
+    public GptPool(Func<Store> store, IEnumerable<IGptBackend> backends, Action<string, object?> emit, CvPrompt cvPrompt)
     {
         _store = store;
         _backends = backends.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
         _emit = emit;
+        _cvPrompt = cvPrompt;
     }
 
     public bool UsePool => Config()["usePool"].AsBool() != false;
@@ -197,7 +199,7 @@ internal sealed class GptPool
             Note(backend.Id, requestId);
             Progress($"Writing with {backend.Label}…");
             ChatResult result;
-            try { result = await backend.CompleteAsync(req); }
+            try { result = await CompleteBackendAsync(backend, req); }
             catch (Exception e) { result = ChatResult.Fail("input", e.Message); }
             result = ResumeJson.Normalize(result, req);
             if (result.Ok)
@@ -237,6 +239,59 @@ internal sealed class GptPool
 
     public async Task<ChatResult> CompleteOrAsync(JsonObject req, Func<Task<ChatResult>> fallback) =>
         ResumeJson.Normalize(UsePool ? await CompleteAsync(req) : await fallback(), req);
+
+    public async Task<ChatResult> CompleteDeepSeekAsync(JsonObject req, Func<JsonObject, Task<ChatResult>> complete)
+    {
+        var result = await complete(req);
+        if (!CvPrompt.PromptTooLong(result)) return result;
+        foreach (var prompt in _cvPrompt.ChatFallbacks(req))
+        {
+            req["prompt"] = prompt;
+            Progress("The GPT rejected the long CV prompt. Trying a shorter prompt…");
+            result = await complete(req);
+            if (!CvPrompt.PromptTooLong(result)) return result;
+        }
+        return result;
+    }
+
+    private async Task<ChatResult> CompleteBackendAsync(IGptBackend backend, JsonObject req)
+    {
+        var attempt = req.DeepClone() as JsonObject ?? req;
+        if (backend.Id == "duck") FitDuckPrompt(attempt, req);
+        var result = await backend.CompleteAsync(attempt);
+        if (backend.Id is not ("deepseek" or "duck") || !CvPrompt.PromptTooLong(result)) return result;
+        foreach (var prompt in _cvPrompt.ChatFallbacks(req))
+        {
+            attempt["prompt"] = prompt;
+            Progress($"{backend.Label} rejected the long CV prompt. Trying a shorter prompt…");
+            result = await backend.CompleteAsync(attempt);
+            if (!CvPrompt.PromptTooLong(result)) return result;
+        }
+        return result;
+    }
+
+    private void FitDuckPrompt(JsonObject attempt, JsonObject req)
+    {
+        const int limit = 15_500;
+        var current = attempt["prompt"].AsString() ?? "";
+        var basis = attempt["basePrompt"].AsString() ?? req["basePrompt"].AsString() ?? current;
+        var needsSchema = current.Contains(CvPrompt.Contract, StringComparison.Ordinal)
+            && !(current.Contains("company_name", StringComparison.Ordinal) && current.Contains("cover_letter", StringComparison.Ordinal));
+        if (current.Length <= limit && !needsSchema) return;
+        if (_cvPrompt.CompactChat(basis) is { } compact && compact.Length <= limit)
+        {
+            attempt["prompt"] = compact;
+            Progress("Duck.ai needs a shorter CV prompt. Using a shorter prompt…");
+            return;
+        }
+        foreach (var prompt in _cvPrompt.ChatFallbacks(req))
+        {
+            if (prompt.Length > limit) continue;
+            attempt["prompt"] = prompt;
+            Progress("Duck.ai needs a shorter CV prompt. Using a shorter prompt…");
+            return;
+        }
+    }
 
     private List<IGptBackend> Rank(List<IGptBackend> candidates, bool balance, string title)
     {

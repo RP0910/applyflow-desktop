@@ -57,7 +57,10 @@ internal sealed class Queue(Func<Store> store)
             || text.StartsWith("Opening ", StringComparison.OrdinalIgnoreCase)
             || text.StartsWith("Reading ", StringComparison.OrdinalIgnoreCase)
             || text.StartsWith("Tailoring ", StringComparison.OrdinalIgnoreCase)
-            || text.StartsWith("Preparing ", StringComparison.OrdinalIgnoreCase);
+            || text.StartsWith("Preparing ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Applying ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Filling ", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("Jobright list:", StringComparison.OrdinalIgnoreCase);
     }
 
     public void UpsertFound(string jobKey, string? jobId, string url, string title, string company, string source)

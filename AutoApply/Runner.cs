@@ -404,7 +404,9 @@ internal sealed class Runner(
 
     private static string PauseReason(PanelState panel)
     {
-        if (!string.IsNullOrWhiteSpace(panel.Hint) && panel.Hint != "Continue" && !Queue.IsProgressReason(panel.Hint)) return panel.Hint;
+        if (!string.IsNullOrWhiteSpace(panel.Hint) && panel.Hint != "Continue" && panel.Hint != "Needs your attention" && !Queue.IsProgressReason(panel.Hint)) return panel.Hint;
+        if (panel.Text.Contains("could not find the Apply button", StringComparison.OrdinalIgnoreCase) || panel.Text.Contains("couldn’t reach the application form", StringComparison.OrdinalIgnoreCase) || panel.Text.Contains("didn't open", StringComparison.OrdinalIgnoreCase) || panel.Text.Contains("didn’t open", StringComparison.OrdinalIgnoreCase))
+            return panel.Text.Length > 180 ? panel.Text[..180] : panel.Text;
         if (panel.Text.Contains("question", StringComparison.OrdinalIgnoreCase)) return "A question needs your answer.";
         if (panel.Text.Contains("CAPTCHA", StringComparison.OrdinalIgnoreCase) || panel.Text.Contains("security check", StringComparison.OrdinalIgnoreCase))
             return "A security check needs you.";

@@ -52,6 +52,7 @@ internal static class Questions
     private static readonly Regex YesNo = new(@"^(yes|no|y|n|prefer not to say)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex AsksForText = new(@"describe|explain|tell us about|walk us through", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex Numeric = new(@"^-?[0-9]+(\.[0-9]+)?$", RegexOptions.Compiled);
+    private static readonly Regex HearAboutUs = new(@"\b(?:hear|learn|find(?:\s+out)?|know)\s+about\s+us\b|\bcome\s+across\s+us\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private sealed record Parsed(string Canonical, List<string> Words, HashSet<string> WordSet, HashSet<string> Tokens);
 
@@ -113,12 +114,15 @@ internal static class Questions
         if (v.Length == 0) return null;
         var exact = options.FirstOrDefault(o => o.Trim().ToLowerInvariant() == v);
         if (exact != null) return exact;
-        var contains = options.FirstOrDefault(o =>
+        var contains = options.Where(o =>
         {
-            var lower = o.ToLowerInvariant();
+            var lower = o.Trim().ToLowerInvariant();
             return lower.Contains(v, StringComparison.Ordinal) || v.Contains(lower, StringComparison.Ordinal);
-        });
-        if (contains != null) return contains;
+        }).ToList();
+        if (contains.Count == 1) return contains[0];
+        var dotted = options.FirstOrDefault(o => o.Trim().Equals(value.Trim() + ".com", StringComparison.OrdinalIgnoreCase));
+        if (dotted != null) return dotted;
+        if (contains.Count > 1) return null;
         string? best = null;
         var bestScore = 0d;
         var wanted = Tokens(value).ToHashSet();
@@ -136,6 +140,7 @@ internal static class Questions
     private static string BuildCanonical(string text)
     {
         var s = " " + Normalize(text) + " ";
+        s = HearAboutUs.Replace(s, " hear about this job ");
         foreach (var (phrase, replacement) in Synonyms) s = phrase.Replace(s, replacement);
         return Spaces.Replace(s, " ").Trim();
     }
@@ -202,9 +207,18 @@ internal static class Questions
         if (hits.Count == 1) return hits[0];
         if (hits.Count > 1) return null;
         var wanted = OptionFamily(value);
-        if (wanted is null) return null;
-        var familyHits = options.Where(o => OptionFamily(o) == wanted).ToList();
-        return familyHits.Count == 1 ? familyHits[0] : null;
+        if (wanted is not null)
+        {
+            var familyHits = options.Where(o => OptionFamily(o) == wanted).ToList();
+            if (familyHits.Count == 1) return familyHits[0];
+        }
+        var prefixHits = options.Where(o => OptionStartsWithAnswer(o, value)).ToList();
+        if (prefixHits.Count == 1) return prefixHits[0];
+        var dotted = prefixHits.FirstOrDefault(o => o.Trim().Equals(value + ".com", StringComparison.OrdinalIgnoreCase))
+            ?? options.FirstOrDefault(o => o.Trim().Equals(value + ".com", StringComparison.OrdinalIgnoreCase));
+        if (dotted != null) return dotted;
+        if (prefixHits.Count > 1) return null;
+        return MatchOption(options, value);
     }
 
     private static string? OptionFamily(string value)
@@ -223,6 +237,20 @@ internal static class Questions
             || (n.Contains("have a disability") && !n.Contains("do not") && !n.Contains("don't"))
             || (n.Contains("protected veteran") && !n.Contains("not a protected veteran")))
             return "yes";
+        if (n is "indeed" or "dice" or "glassdoor" or "ziprecruiter" or "zip recruiter" or "monster"
+            or "simplyhired" or "simply hired" or "job board" or "jobboard" || n.Contains("job board"))
+            return "job-board";
+        if (n is "company website" or "our web site" or "our website" or "company site"
+            || n.Contains("company website") || n.Contains("our web site") || n.Contains("our website"))
+            return "company-site";
         return null;
+    }
+
+    private static bool OptionStartsWithAnswer(string option, string answer)
+    {
+        var o = option.Trim().ToLowerInvariant();
+        var v = answer.Trim().ToLowerInvariant();
+        if (o.Length == 0 || v.Length == 0) return false;
+        return o == v || o.StartsWith(v + " ") || o.StartsWith(v + ".") || o.StartsWith(v + "(") || o.StartsWith(v + " (") || o.StartsWith(v + ",") || o.StartsWith(v + "/") || o.StartsWith(v + "-");
     }
 }

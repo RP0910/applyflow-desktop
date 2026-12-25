@@ -49,6 +49,8 @@ internal static class Plan
         ["non_compete"] = new("employment.non_compete", "non_compete", "Subject to a non-compete", null, FreshnessDays),
     };
 
+    public static string? FactKeyForCatalog(string catalogId) => FactRules.GetValueOrDefault(catalogId)?.Key;
+
     private static readonly HashSet<string> NotAFact =
     [
         "relocate", "onsite_hybrid", "travel", "years_total", "years_relevant", "previous_employee",

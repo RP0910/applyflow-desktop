@@ -49,7 +49,7 @@ internal static class ResumeJson
             ?? jobs.FirstOrDefault()?.Title
             ?? "";
         var subtitle = Text(obj, "subtitle") ?? Text(obj, "headline") ?? role;
-        var summary = Text(obj, "summary") ?? "";
+        var summary = Text(obj, "summary") ?? Text(obj, "professional_summary") ?? Text(obj, "professionalSummary") ?? "";
         var letter = Text(obj, "cover_letter") ?? Text(obj, "coverLetter") ?? CoverLetter(company, role, summary);
 
         if (role.Length == 0 || subtitle.Length == 0 || summary.Length == 0 || letter.Length == 0)
@@ -120,8 +120,8 @@ internal static class ResumeJson
 
     private static string Dates(JsonObject row, CandidateJob? job)
     {
-        var start = Text(row, "start") ?? Text(row, "startDate") ?? job?.Start ?? "";
-        var end = Text(row, "end") ?? Text(row, "endDate") ?? job?.End ?? "";
+        var start = Text(row, "start") ?? Text(row, "startDate") ?? Text(row, "start_date") ?? job?.Start ?? "";
+        var end = Text(row, "end") ?? Text(row, "endDate") ?? Text(row, "end_date") ?? job?.End ?? "";
         if (start.Length == 0) return "";
         if (end.Length == 0 || Regex.IsMatch(end, "^(present|current|now)$", RegexOptions.IgnoreCase)) end = "Present";
         return $"{start} – {end}";
@@ -174,7 +174,7 @@ internal static class ResumeJson
         foreach (var item in list)
         {
             if (item is not JsonObject row) continue;
-            var category = Text(row, "category");
+            var category = Text(row, "category") ?? Text(row, "group") ?? Text(row, "name");
             var items = Items(row["items"] ?? row["skills"]);
             if (category is null || items.Count == 0) continue;
             output.Add(new JsonObject { ["category"] = category, ["items"] = items });
@@ -209,8 +209,8 @@ internal static class ResumeJson
                     Text(job, "company") ?? "",
                     Text(job, "role_title") ?? Text(job, "title") ?? "",
                     Text(job, "location") ?? "",
-                    Text(job, "start") ?? Text(job, "startDate") ?? "",
-                    Text(job, "end") ?? Text(job, "endDate") ?? ""));
+                    Text(job, "start") ?? Text(job, "startDate") ?? Text(job, "start_date") ?? "",
+                    Text(job, "end") ?? Text(job, "endDate") ?? Text(job, "end_date") ?? ""));
             }
             return list;
         }

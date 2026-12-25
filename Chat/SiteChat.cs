@@ -488,13 +488,24 @@ internal sealed class SiteChat
         {
             var blocked = await SnapAsync(tab);
             await Quietly(tab.RunAsync($"globalThis.{_site.PageGlobal}.clearComposer && globalThis.{_site.PageGlobal}.clearComposer()", userGesture: true));
+            if (blocked.PromptTooLong) return ChatResult.Fail("input", $"{_site.Label} rejected the prompt because it is too long.");
             if (blocked.UsageLimited) return ChatResult.Fail("limit", $"{_site.Label} is out of messages on this account. ApplyFlow will try another connected GPT.");
             return ChatResult.Fail("input", $"{_site.Label} did not accept the prompt in the message box.");
+        }
+        if ((await SnapAsync(tab)).PromptTooLong)
+        {
+            await Quietly(tab.RunAsync($"globalThis.{_site.PageGlobal}.clearComposer && globalThis.{_site.PageGlobal}.clearComposer()", userGesture: true));
+            return ChatResult.Fail("input", $"{_site.Label} rejected the prompt because it is too long.");
         }
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (attempt > 0) await Task.Delay(600);
             if ((await tab.RunAsync($"globalThis.{_site.PageGlobal}.clickSend()", userGesture: true)).AsBool() == true) return null;
+        }
+        if ((await SnapAsync(tab)).PromptTooLong)
+        {
+            await Quietly(tab.RunAsync($"globalThis.{_site.PageGlobal}.clearComposer && globalThis.{_site.PageGlobal}.clearComposer()", userGesture: true));
+            return ChatResult.Fail("input", $"{_site.Label} rejected the prompt because it is too long.");
         }
         return ChatResult.Fail("input", $"{_site.Label} did not enable Send. Connect it again on the GPTs page if the session expired.");
     }

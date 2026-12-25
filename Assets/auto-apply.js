@@ -68,7 +68,7 @@
   const pausedReason = (reason) => {
     const text = String(reason || '').trim();
     if (!text) return 'This job needs you before it can be submitted.';
-    if (/[….]$|\.\.\.$/.test(text) || /company name research/i.test(text) || /^(Starting|Waiting|Researching|Generating|Writing|Opening|Reading|Tailoring|Preparing)\b/i.test(text)) {
+    if (/\u2026$|\.\.\.$/.test(text) || /company name research/i.test(text) || /^(Starting|Waiting|Researching|Generating|Writing|Opening|Reading|Tailoring|Preparing|Applying|Filling)\b/i.test(text) || /^Jobright list:/i.test(text)) {
       return 'Stopped before this job finished.';
     }
     return text;

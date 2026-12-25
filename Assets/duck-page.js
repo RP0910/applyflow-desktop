@@ -3,7 +3,7 @@ globalThis.__afDuck = (function () {
   function visible(el) {
     if (!el || !el.getBoundingClientRect) return false;
     var r = el.getBoundingClientRect();
-    return r.width > 40 && r.height > 12;
+    return r.width >= 16 && r.height >= 16;
   }
   function composer() {
     var nodes = [
@@ -52,7 +52,7 @@ globalThis.__afDuck = (function () {
   }
   function challenge() {
     if (document.querySelector('iframe[src*="captcha" i], iframe[src*="hcaptcha" i], iframe[src*="recaptcha" i], iframe[src*="challenges.cloudflare" i]')) return true;
-    return /verify you are human|unusual activity|security check|one more step before you proceed/i.test(pageText());
+    return /verify you are human|unusual activity|security check|one more step before you proceed/i.test(limitText());
   }
   function signedOut() {
     if (/accounts\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com/i.test(location.hostname)) return true;
@@ -61,14 +61,30 @@ globalThis.__afDuck = (function () {
   function usageLimited() {
     return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|you.?ve reached|try again later|daily limit/i.test(limitText());
   }
+  function promptTooLong() {
+    var err = document.querySelector('[data-testid="chat-input-error-messaging"]');
+    var text = ((err && err.innerText) || '') + '\n' + limitText();
+    return /please try a shorter message|message is too long/i.test(text);
+  }
   function limitText() {
     var clone = document.body ? document.body.cloneNode(true) : null;
     if (!clone) return dialogText();
-    var drop = clone.querySelectorAll('[data-testid*="assistant" i], [data-message-author-role], .assistant-message, [class*="assistant"], textarea, [contenteditable="true"], pre, code');
+    var drop = clone.querySelectorAll('#user-message, [data-testid="user-message"], #ChatsList, [data-testid="ChatsList"], #duckai-sidebar, [data-testid="duckai-sidebar"], #duckai-chat-input, [data-testid="duckai-chat-input"], [data-testid*="assistant" i], [data-message-author-role], .assistant-message, [class*="assistant"], main, h1, textarea, [contenteditable="true"], pre, code');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
     return (clone.innerText || '') + '\n' + dialogText();
   }
+  function inChrome(el) {
+    return !!(el && el.closest && el.closest('#user-message, [data-testid="user-message"], #ChatsList, [data-testid="ChatsList"], #duckai-sidebar, [data-testid="duckai-sidebar"], #duckai-chat-input, [data-testid="duckai-chat-input"]'));
+  }
   function assistant() {
+    var replies = document.querySelectorAll('main .whitespace-normal, main [class*="whitespace-normal"]');
+    var last = '';
+    for (var i = 0; i < replies.length; i++) {
+      if (inChrome(replies[i])) continue;
+      var text = (replies[i].innerText || '').trim();
+      if (text) last = text;
+    }
+    if (last) return last;
     var selectors = [
       '[data-testid*="assistant" i]',
       '[data-message-author-role="assistant"]',
@@ -78,22 +94,26 @@ globalThis.__afDuck = (function () {
     ];
     for (var s = 0; s < selectors.length; s++) {
       var nodes = document.querySelectorAll(selectors[s]);
-      var last = '';
-      for (var i = 0; i < nodes.length; i++) {
-        var text = (nodes[i].innerText || '').trim();
-        if (text) last = text;
+      for (var n = 0; n < nodes.length; n++) {
+        if (inChrome(nodes[n])) continue;
+        var named = (nodes[n].innerText || '').trim();
+        if (named) last = named;
       }
       if (last) return last;
     }
     var blocks = document.querySelectorAll('main p, main li, main pre, main code');
     var joined = [];
     for (var j = 0; j < blocks.length; j++) {
+      if (inChrome(blocks[j])) continue;
       var piece = (blocks[j].innerText || '').trim();
-      if (piece) joined.push(piece);
+      if (!piece || /^All chats are private/i.test(piece)) continue;
+      joined.push(piece);
     }
     return joined.join('\n').trim();
   }
   function userPrompt() {
+    var message = document.querySelector('#user-message, [data-testid="user-message"]');
+    if (message) return (message.innerText || '').replace(/^You said\s*/i, '').trim();
     var roles = document.querySelectorAll('[data-message-author-role="user"], [data-testid*="user" i]');
     if (roles.length) return (roles[roles.length - 1].innerText || '').trim();
     return '';
@@ -110,7 +130,8 @@ globalThis.__afDuck = (function () {
       model: 'duck.ai',
       challenge: challenge(),
       signedOut: signedOut(),
-      usageLimited: usageLimited()
+      usageLimited: usageLimited(),
+      promptTooLong: promptTooLong()
     };
   }
   function setValue(el, text) {
@@ -150,12 +171,7 @@ globalThis.__afDuck = (function () {
   }
   function clickSend() {
     var button = sendButton();
-    if (!button) {
-      var el = composer();
-      if (!el) return false;
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-      return true;
-    }
+    if (!button) return false;
     button.click();
     return true;
   }

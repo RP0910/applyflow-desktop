@@ -12,6 +12,7 @@ internal static class Schema
     CREATE TABLE IF NOT EXISTS applymind_records (
       id TEXT PRIMARY KEY, source_answer_id TEXT, device_id TEXT NOT NULL, pattern_id TEXT NOT NULL,
       original_question TEXT NOT NULL, normalized_question TEXT NOT NULL, category TEXT NOT NULL, question_type TEXT NOT NULL,
+      control TEXT NOT NULL DEFAULT 'text',
       options_json TEXT NOT NULL, status TEXT NOT NULL, provenance_json TEXT NOT NULL, context_json TEXT NOT NULL,
       platform TEXT, answered_at TEXT NOT NULL, confirmed_at TEXT NOT NULL, freshness_days INTEGER,
       answer_blob TEXT NOT NULL, deleted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -41,5 +42,23 @@ internal static class Schema
       version TEXT PRIMARY KEY, trained_at TEXT NOT NULL, active INTEGER NOT NULL, records INTEGER NOT NULL,
       patterns INTEGER NOT NULL, held_out_patterns INTEGER NOT NULL, tier_a_unlocked INTEGER NOT NULL, artifact_json TEXT NOT NULL);
         ");
+    }
+
+    public static void SeedCatalogWordings(Store store)
+    {
+        var facts = store.Query("SELECT fact_key FROM applymind_facts").Select(r => r["fact_key"]?.ToString() ?? "").ToHashSet(StringComparer.Ordinal);
+        if (facts.Count == 0) return;
+        foreach (var question in Catalog.Questions)
+        {
+            var factKey = Plan.FactKeyForCatalog(question.Id);
+            if (factKey is null || !facts.Contains(factKey)) continue;
+            foreach (var text in question.Aliases.Prepend(question.Prompt))
+            {
+                var normalized = Questions.Canonicalize(text).Trim();
+                if (normalized.Length == 0) continue;
+                store.Exec("INSERT INTO applymind_fact_wordings(fact_key, normalized_question) VALUES ($f, $n) ON CONFLICT(fact_key, normalized_question) DO NOTHING",
+                    ("$f", factKey), ("$n", normalized));
+            }
+        }
     }
 }

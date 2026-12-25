@@ -171,7 +171,7 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
                 if (gptPool.UsePool) gptPool.Cancel(S(0));
                 else deepseek.Cancel(S(0));
                 return null;
-            case "deepseekChat.complete": return await FinishChat(WithCvPrompt(O(0)), req => gptPool.CompleteOrAsync(req, () => deepseek.CompleteAsync(req)));
+            case "deepseekChat.complete": return await FinishChat(WithCvPrompt(O(0)), req => gptPool.UsePool ? gptPool.CompleteAsync(req) : gptPool.CompleteDeepSeekAsync(req, deepseek.CompleteAsync));
 
             case "gptPool.status": return gptPool.Snapshot();
             case "gptPool.save": return gptPool.Save(O(0));

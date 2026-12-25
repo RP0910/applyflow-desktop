@@ -90,10 +90,16 @@ internal static class ClaudeReply
         if (trimmed.Length == 0) return null;
         List<string> candidates = [Body(assistant, prompt), trimmed, .. Fence.Split(trimmed).Select(p => p.Trim())];
         foreach (var candidate in candidates)
-            if (candidate.Length > 0 && ExtractJson(candidate) is { } json) return json;
+            if (candidate.Length > 0 && ExtractJson(candidate) is { } json && !FromPrompt(json, prompt)) return json;
         if (!trimmed.Any(Curly.Contains)) return null;
         foreach (var candidate in candidates)
-            if (candidate.Length > 0 && ExtractJson(StraightenQuotes(candidate)) is { } json && Parses(json)) return json;
+            if (candidate.Length > 0 && ExtractJson(StraightenQuotes(candidate)) is { } json && Parses(json) && !FromPrompt(json, prompt)) return json;
         return null;
+    }
+
+    private static bool FromPrompt(string json, string prompt)
+    {
+        if (string.IsNullOrWhiteSpace(json) || string.IsNullOrWhiteSpace(prompt)) return false;
+        return Flat(prompt).Contains(Flat(json), StringComparison.Ordinal);
     }
 }

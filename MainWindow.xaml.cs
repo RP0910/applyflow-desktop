@@ -106,7 +106,7 @@ public partial class MainWindow : Window
                 new DeepSeekBackend(_deepseek!),
                 new SiteBackend(_duck!),
                 new SiteBackend(_gemini!),
-            ], Emit);
+            ], Emit, _cvPrompt);
             _autoQueue = new AutoApply.Queue(() => Db);
             _autoQueue.NormalizePausedReasons();
             _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,

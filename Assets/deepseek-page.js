@@ -3,7 +3,7 @@ globalThis.__afDeepSeek = (function () {
   function visible(el) {
     if (!el || !el.getBoundingClientRect) return false;
     var r = el.getBoundingClientRect();
-    return r.width > 40 && r.height > 12;
+    return r.width >= 16 && r.height >= 16;
   }
   function composer() {
     var nodes = [
@@ -63,7 +63,7 @@ globalThis.__afDeepSeek = (function () {
   }
   function challenge() {
     if (document.querySelector('iframe[src*="captcha" i], iframe[src*="hcaptcha" i], iframe[src*="recaptcha" i], iframe[src*="challenges.cloudflare" i]')) return true;
-    return /abnormal usage environment|verify you are human|unusual activity|security check|one more step before you proceed/i.test(pageText());
+    return /abnormal usage environment|verify you are human|unusual activity|security check|one more step before you proceed/i.test(limitText() + '\n' + dialogText());
   }
   function signedOut() {
     if (/\/sign_in|\/sign_up/i.test(location.pathname)) return true;
@@ -71,15 +71,15 @@ globalThis.__afDeepSeek = (function () {
     return !composer() && /log in|sign in/i.test(pageText()) && /phone number|email address|password/i.test(pageText());
   }
   function usageLimited() {
-    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|try again later/i.test(limitText());
+    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|daily limit/i.test(limitText());
   }
   function promptTooLong() {
-    return /content is too long|please shorten it/i.test(pageText());
+    return /content is too long|please shorten it/i.test(limitText());
   }
   function limitText() {
     var clone = document.body ? document.body.cloneNode(true) : null;
     if (!clone) return dialogText();
-    var drop = clone.querySelectorAll('.ds-markdown, .ds-think-content, [data-message-author-role], textarea, [contenteditable="true"]');
+    var drop = clone.querySelectorAll('.ds-markdown, .ds-think-content, [data-message-author-role], [class*="user-message"], [class*="chat-message"], textarea, [contenteditable="true"], pre, code');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
     return (clone.innerText || '') + '\n' + dialogText();
   }
@@ -158,12 +158,7 @@ globalThis.__afDeepSeek = (function () {
   }
   function clickSend() {
     var button = sendButton();
-    if (!button) {
-      var el = composer();
-      if (!el) return false;
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-      return true;
-    }
+    if (!button) return false;
     button.click();
     return true;
   }

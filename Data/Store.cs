@@ -673,6 +673,17 @@ internal sealed class Store : IDisposable
             Exec("INSERT INTO meta(key, value) VALUES ('device_id', $v)", ("$v", Guid.NewGuid().ToString()));
         Exec("UPDATE usage SET gid = $d || ':' || id WHERE gid IS NULL", ("$d", DeviceId));
         ApplyMind.Schema.Ensure(this);
+        AddColumn("applymind_records", "control", "TEXT NOT NULL DEFAULT 'text'");
+        Exec(@"UPDATE applymind_records SET control = CASE
+            WHEN question_type = 'dropdown' THEN 'combobox'
+            WHEN question_type IN ('yes_no', 'multiple_choice', 'availability_authorization') THEN 'radio'
+            WHEN question_type = 'long_form' THEN 'textarea'
+            WHEN options_json IS NOT NULL AND options_json <> '' AND options_json <> '[]' THEN 'combobox'
+            ELSE control END
+            WHERE deleted_at IS NULL AND (control IS NULL OR control = '' OR control = 'text')
+              AND (question_type IN ('dropdown', 'yes_no', 'multiple_choice', 'long_form', 'availability_authorization')
+                   OR (options_json IS NOT NULL AND options_json <> '' AND options_json <> '[]'))");
+        ApplyMind.Schema.SeedCatalogWordings(this);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', $v)", ("$v", SchemaVersion.ToString()));
     }
 

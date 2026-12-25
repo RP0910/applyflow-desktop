@@ -340,15 +340,15 @@ internal sealed class DeepSeekChat
         {
             var tab = await EnsureWorkerAsync();
             var reused = await OpenChatAsync(tab, job);
-            if (_cancelled.Contains(job.RequestId)) return ChatResult.Cancelled;
+            if (_cancelled.Contains(job.RequestId)) return await SettleFailureAsync(ChatResult.Cancelled);
             _jobStep = "Waiting for the DeepSeek message box";
-            if (await WaitForComposerAsync(tab, job.RequestId) is { } blocked) return blocked;
-            if (await SendAsync(tab, job) is { } notSent) return notSent;
+            if (await WaitForComposerAsync(tab, job.RequestId) is { } blocked) return await SettleFailureAsync(blocked);
+            if (await SendAsync(tab, job) is { } notSent) return await SettleFailureAsync(notSent);
             Emit("ready", $"Waiting for {job.Words.Answer} from DeepSeek…");
             var before = (await SnapAsync(tab)).Assistant;
             var reply = await WaitForReplyAsync(tab, job, before, reused);
             Remember(job.SlotKey, tab.Url);
-            if (!reply.Ok) return reply;
+            if (!reply.Ok) return await SettleFailureAsync(reply);
             await FinishWritingAsync(tab);
             await Quietly(tab.PrepareForNavigationAsync());
             Emit("ready", "Connected");
@@ -356,7 +356,7 @@ internal sealed class DeepSeekChat
         }
         catch (Exception e)
         {
-            if (_cancelled.Contains(job.RequestId)) return ChatResult.Cancelled;
+            if (_cancelled.Contains(job.RequestId)) return await SettleFailureAsync(ChatResult.Cancelled);
             if (e is StuckException)
             {
                 RecycleWorker();
@@ -366,6 +366,19 @@ internal sealed class DeepSeekChat
             Emit("error", e.Message);
             return ChatResult.Fail(e.Message.Contains("timeout", StringComparison.OrdinalIgnoreCase) ? "timeout" : "input", e.Message);
         }
+    }
+
+    private Task<ChatResult> SettleFailureAsync(ChatResult result)
+    {
+        if (result.Code == "challenge") Emit("error", Challenge);
+        else if (result.Code == "signed_out")
+        {
+            _userSignedOut = true;
+            Emit("signed_out", result.Detail ?? SignedOut);
+        }
+        else if (Status.State == "ready") Emit("ready", "Connected");
+        else ScheduleCheck();
+        return Task.FromResult(result);
     }
 
     private async Task<bool> OpenChatAsync(ClaudeTabGuard tab, ChatJob job)
