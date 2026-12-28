@@ -9,6 +9,8 @@ namespace ApplyFlow.Desktop.Chat;
 internal interface IGptBackend
 {
     string Id { get; }
+    string Provider { get; }
+    int Slot { get; }
     string Label { get; }
     ClaudeStatus Status { get; }
     void OpenLogin();
@@ -17,10 +19,12 @@ internal interface IGptBackend
     Task<ChatResult> CompleteAsync(JsonObject req);
 }
 
-internal sealed class ClaudeBackend(ClaudeChat chat) : IGptBackend
+internal sealed class ClaudeBackend(ClaudeChat chat, GptAccount account) : IGptBackend
 {
-    public string Id => "claude";
-    public string Label => "Claude.ai";
+    public string Id => account.Id;
+    public string Provider => account.Provider;
+    public int Slot => account.Slot;
+    public string Label => account.Label;
     public ClaudeStatus Status => chat.Status;
     public void OpenLogin() => chat.OpenLogin();
     public Task SignOutAsync() => chat.SignOutAsync();
@@ -28,10 +32,12 @@ internal sealed class ClaudeBackend(ClaudeChat chat) : IGptBackend
     public Task<ChatResult> CompleteAsync(JsonObject req) => chat.CompleteAsync(req);
 }
 
-internal sealed class DeepSeekBackend(DeepSeekChat chat) : IGptBackend
+internal sealed class DeepSeekBackend(DeepSeekChat chat, GptAccount account) : IGptBackend
 {
-    public string Id => "deepseek";
-    public string Label => "DeepSeek Chat";
+    public string Id => account.Id;
+    public string Provider => account.Provider;
+    public int Slot => account.Slot;
+    public string Label => account.Label;
     public ClaudeStatus Status => chat.Status;
     public void OpenLogin() => chat.OpenLogin();
     public Task SignOutAsync() => chat.SignOutAsync();
@@ -39,10 +45,12 @@ internal sealed class DeepSeekBackend(DeepSeekChat chat) : IGptBackend
     public Task<ChatResult> CompleteAsync(JsonObject req) => chat.CompleteAsync(req);
 }
 
-internal sealed class SiteBackend(SiteChat chat) : IGptBackend
+internal sealed class SiteBackend(SiteChat chat, GptAccount account) : IGptBackend
 {
-    public string Id => chat.Site.Id;
-    public string Label => chat.Site.Label;
+    public string Id => account.Id;
+    public string Provider => account.Provider;
+    public int Slot => account.Slot;
+    public string Label => account.Label;
     public ClaudeStatus Status => chat.Status;
     public void OpenLogin() => chat.OpenLogin();
     public Task SignOutAsync() => chat.SignOutAsync();
@@ -53,11 +61,11 @@ internal sealed class SiteBackend(SiteChat chat) : IGptBackend
 internal sealed class GptPool
 {
     public const string SettingsKey = "applyflow.gptPool.v1";
-    private static readonly string[] DefaultOrder = ["claude", "deepseek", "duck", "gemini"];
+    private static readonly string[] DefaultOrder = GptProviders.All;
     private static readonly TimeSpan LimitHold = TimeSpan.FromMinutes(20);
 
     private readonly Func<Store> _store;
-    private readonly Dictionary<string, IGptBackend> _backends;
+    private readonly Dictionary<string, IGptBackend> _backends = new(StringComparer.OrdinalIgnoreCase);
     private readonly Action<string, object?> _emit;
     private readonly CvPrompt _cvPrompt;
     private readonly Dictionary<string, DateTimeOffset> _limitedUntil = [];
@@ -73,9 +81,52 @@ internal sealed class GptPool
     public GptPool(Func<Store> store, IEnumerable<IGptBackend> backends, Action<string, object?> emit, CvPrompt cvPrompt)
     {
         _store = store;
-        _backends = backends.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+        foreach (var backend in backends) _backends[backend.Id] = backend;
         _emit = emit;
         _cvPrompt = cvPrompt;
+    }
+
+    public void Register(IGptBackend backend)
+    {
+        lock (_gate) _backends[backend.Id] = backend;
+        var config = Config();
+        var order = Order(config);
+        if (!order.Contains(backend.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            order.Add(backend.Id);
+            config["order"] = new JsonArray(order.Select(id => (JsonNode)id).ToArray());
+        }
+        var enabled = config["enabled"] as JsonObject ?? new JsonObject();
+        enabled[backend.Id] ??= true;
+        config["enabled"] = enabled;
+        _store().KvSet(SettingsKey, config);
+        _emit("gptPool:status", Snapshot());
+    }
+
+    public void Unregister(string id)
+    {
+        lock (_gate)
+        {
+            _backends.Remove(id);
+            _limitedUntil.Remove(id);
+        }
+        var config = Config();
+        if (config["order"] is JsonArray order)
+            config["order"] = new JsonArray(order.Select(x => x.AsString() ?? "").Where(x => !x.Equals(id, StringComparison.OrdinalIgnoreCase)).Select(x => (JsonNode)x).ToArray());
+        if (config["enabled"] is JsonObject enabled) enabled.Remove(id);
+        if (config["usage"] is JsonObject usage) usage.Remove(id);
+        _store().KvSet(SettingsKey, config);
+        _emit("gptPool:status", Snapshot());
+    }
+
+    private Dictionary<string, IGptBackend> Backends()
+    {
+        lock (_gate) return new Dictionary<string, IGptBackend>(_backends, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private bool TryBackend(string id, out IGptBackend backend)
+    {
+        lock (_gate) return _backends.TryGetValue(id, out backend!);
     }
 
     public bool UsePool => Config()["usePool"].AsBool() != false;
@@ -99,19 +150,34 @@ internal sealed class GptPool
         var enabled = Enabled(config);
         var usage = Usage(config);
         var nextId = NextId(config, order, enabled);
+        var backends = Backends();
         return new
         {
             usePool = UsePool,
             balance = Balance,
             order,
             nextId,
-            providers = order.Select(id =>
+            catalog = GptProviders.All.Select(provider =>
             {
-                var backend = _backends[id];
+                var count = backends.Values.Count(b => b.Provider == provider);
+                return new
+                {
+                    id = provider,
+                    label = GptProviders.Label(provider),
+                    accounts = count,
+                    canAdd = count < GptProviders.MaxPerProvider,
+                };
+            }).ToList(),
+            providers = order.Where(backends.ContainsKey).Select(id =>
+            {
+                var backend = backends[id];
                 var limited = IsLimited(id);
                 return new
                 {
                     id,
+                    provider = backend.Provider,
+                    slot = backend.Slot,
+                    extra = backend.Slot > 1,
                     label = backend.Label,
                     enabled = enabled.GetValueOrDefault(id, true),
                     state = limited ? "limited" : backend.Status.State,
@@ -132,15 +198,16 @@ internal sealed class GptPool
         if (next["balance"] is JsonNode balance) current["balance"] = balance.AsBool() != false;
         if (next["order"] is JsonArray order)
         {
-            var cleaned = order.Select(x => x.AsString() ?? "").Where(_backends.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            foreach (var id in DefaultOrder)
+            var backends = Backends();
+            var cleaned = order.Select(x => x.AsString() ?? "").Where(backends.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var id in backends.Keys)
                 if (!cleaned.Contains(id, StringComparer.OrdinalIgnoreCase)) cleaned.Add(id);
             current["order"] = new JsonArray(cleaned.Select(id => (JsonNode)id).ToArray());
         }
         if (next["enabled"] is JsonObject flags)
         {
             var enabled = current["enabled"] as JsonObject ?? new JsonObject();
-            foreach (var id in DefaultOrder)
+            foreach (var id in Backends().Keys)
                 if (flags[id] is JsonNode flag) enabled[id] = flag.AsBool() != false;
             current["enabled"] = enabled;
         }
@@ -152,21 +219,22 @@ internal sealed class GptPool
 
     public void Open(string id)
     {
-        if (_backends.TryGetValue(id, out var backend)) backend.OpenLogin();
+        if (TryBackend(id, out var backend)) backend.OpenLogin();
     }
 
     public Task SignOutAsync(string id) =>
-        _backends.TryGetValue(id, out var backend) ? backend.SignOutAsync() : Task.CompletedTask;
+        TryBackend(id, out var backend) ? backend.SignOutAsync() : Task.CompletedTask;
 
     public void Cancel(string requestId)
     {
         if (requestId.Length == 0) return;
+        var backends = Backends();
         lock (_gate)
         {
-            if (_activeRequest == requestId && _activeId is { } id && _backends.TryGetValue(id, out var active))
+            if (_activeRequest == requestId && _activeId is { } id && backends.TryGetValue(id, out var active))
                 active.Cancel(requestId);
         }
-        foreach (var backend in _backends.Values) backend.Cancel(requestId);
+        foreach (var backend in backends.Values) backend.Cancel(requestId);
     }
 
     public async Task<ChatResult> CompleteAsync(JsonObject req)
@@ -183,9 +251,10 @@ internal sealed class GptPool
         var title = (req["title"].AsString() ?? "").Trim();
         var config = Config();
         var enabled = Enabled(config);
+        var backends = Backends();
         var candidates = Order(config)
-            .Where(id => enabled.GetValueOrDefault(id, true))
-            .Select(id => _backends[id])
+            .Where(id => enabled.GetValueOrDefault(id, true) && backends.ContainsKey(id))
+            .Select(id => backends[id])
             .ToList();
         if (candidates.Count == 0)
             return ChatResult.Fail("signed_out", "Turn on at least one GPT on the GPTs page.");
@@ -257,9 +326,9 @@ internal sealed class GptPool
     private async Task<ChatResult> CompleteBackendAsync(IGptBackend backend, JsonObject req)
     {
         var attempt = req.DeepClone() as JsonObject ?? req;
-        if (backend.Id == "duck") FitDuckPrompt(attempt, req);
+        if (backend.Provider == "duck") FitDuckPrompt(attempt, req);
         var result = await backend.CompleteAsync(attempt);
-        if (backend.Id is not ("deepseek" or "duck") || !CvPrompt.PromptTooLong(result)) return result;
+        if (backend.Provider is not ("deepseek" or "duck" or "chatgpt") || !CvPrompt.PromptTooLong(result)) return result;
         foreach (var prompt in _cvPrompt.ChatFallbacks(req))
         {
             attempt["prompt"] = prompt;
@@ -353,9 +422,10 @@ internal sealed class GptPool
 
     private string? NextId(JsonObject config, List<string> order, Dictionary<string, bool> enabled)
     {
+        var backends = Backends();
         var candidates = order
-            .Where(id => enabled.GetValueOrDefault(id, true))
-            .Select(id => _backends[id])
+            .Where(id => enabled.GetValueOrDefault(id, true) && backends.ContainsKey(id))
+            .Select(id => backends[id])
             .ToList();
         return Rank(candidates, config["balance"].AsBool() != false, "").FirstOrDefault()?.Id;
     }
@@ -380,8 +450,8 @@ internal sealed class GptPool
 
     private void RestoreChatStatus()
     {
-        if (_backends.TryGetValue("claude", out var claude)) _emit("claudeChat:status", claude.Status);
-        if (_backends.TryGetValue("deepseek", out var deepseek)) _emit("deepseekChat:status", deepseek.Status);
+        if (TryBackend("claude", out var claude)) _emit("claudeChat:status", claude.Status);
+        if (TryBackend("deepseek", out var deepseek)) _emit("deepseekChat:status", deepseek.Status);
         _emit("gptPool:status", Snapshot());
     }
 
@@ -392,17 +462,17 @@ internal sealed class GptPool
         saved["balance"] ??= true;
         saved["order"] ??= new JsonArray(DefaultOrder.Select(id => (JsonNode)id).ToArray());
         var enabled = saved["enabled"] as JsonObject ?? new JsonObject();
-        foreach (var id in DefaultOrder) enabled[id] ??= true;
+        foreach (var id in Backends().Keys) enabled[id] ??= true;
         saved["enabled"] = enabled;
         saved["usage"] ??= new JsonObject();
         return saved;
     }
 
-    private static Dictionary<string, int> Usage(JsonObject config)
+    private Dictionary<string, int> Usage(JsonObject config)
     {
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var usage = config["usage"] as JsonObject ?? new JsonObject();
-        foreach (var id in DefaultOrder) counts[id] = usage[id].AsInt();
+        foreach (var id in Backends().Keys) counts[id] = usage[id].AsInt();
         return counts;
     }
 
@@ -420,17 +490,20 @@ internal sealed class GptPool
 
     private List<string> Order(JsonObject config)
     {
-        var order = (config["order"] as JsonArray ?? []).Select(x => x.AsString() ?? "").Where(_backends.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var backends = Backends();
+        var order = (config["order"] as JsonArray ?? []).Select(x => x.AsString() ?? "").Where(backends.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var id in DefaultOrder)
-            if (!order.Contains(id, StringComparer.OrdinalIgnoreCase) && _backends.ContainsKey(id)) order.Add(id);
+            if (!order.Contains(id, StringComparer.OrdinalIgnoreCase) && backends.ContainsKey(id)) order.Add(id);
+        foreach (var id in backends.Keys)
+            if (!order.Contains(id, StringComparer.OrdinalIgnoreCase)) order.Add(id);
         return order;
     }
 
-    private static Dictionary<string, bool> Enabled(JsonObject config)
+    private Dictionary<string, bool> Enabled(JsonObject config)
     {
         var flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         var enabled = config["enabled"] as JsonObject ?? new JsonObject();
-        foreach (var id in DefaultOrder) flags[id] = enabled[id].AsBool() != false;
+        foreach (var id in Backends().Keys) flags[id] = enabled[id].AsBool() != false;
         return flags;
     }
 

@@ -14,7 +14,8 @@ internal sealed record ChatSite(
     string[] WorkerSites,
     string[] ResetSites,
     bool AllowAnonymous,
-    string[]? SiteHosts = null)
+    string[]? SiteHosts = null,
+    string[]? SignInHosts = null)
 {
     public bool IsSiteUrl(string url)
     {
@@ -37,9 +38,11 @@ internal sealed record ChatSite(
     public bool OnSignInPage(string href) =>
         Uri.TryCreate(href, UriKind.Absolute, out var u)
         && (Navigation.IsSignInHost(u.Host)
+            || (SignInHosts ?? []).Any(host => Navigation.IsHost(u.Host, host))
             || u.AbsolutePath.Contains("/signin", StringComparison.OrdinalIgnoreCase)
             || u.AbsolutePath.Contains("/sign_in", StringComparison.OrdinalIgnoreCase)
             || u.AbsolutePath.Contains("/login", StringComparison.OrdinalIgnoreCase)
+            || u.AbsolutePath.Contains("/auth", StringComparison.OrdinalIgnoreCase)
             || u.AbsolutePath.Contains("/ServiceLogin", StringComparison.OrdinalIgnoreCase));
 }
 
@@ -69,4 +72,18 @@ internal static class ChatSites
         ["gemini.google.com", "google.com", "gstatic.com", "googleusercontent.com", "youtube.com"],
         ["gemini.google.com", "accounts.google.com", "google.com"],
         AllowAnonymous: false);
+
+    public static readonly ChatSite ChatGpt = new(
+        "chatgpt",
+        "ChatGPT",
+        "chatgpt.com",
+        "https://chatgpt.com/",
+        "https://chatgpt.com/auth/login",
+        "chatgpt",
+        "__afChatGpt",
+        ["chatgpt.com", "openai.com", "chat.openai.com", "auth.openai.com", "oaistatic.com", "oaiusercontent.com", "google.com", "gstatic.com", "microsoftonline.com", "live.com", "apple.com", "cloudflare.com"],
+        ["chatgpt.com", "www.chatgpt.com", "chat.openai.com", "openai.com", "auth.openai.com", "accounts.google.com"],
+        AllowAnonymous: false,
+        SiteHosts: ["chatgpt.com", "openai.com", "chat.openai.com"],
+        SignInHosts: ["auth.openai.com", "auth0.openai.com", "accounts.google.com"]);
 }

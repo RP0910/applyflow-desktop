@@ -84,9 +84,10 @@
     const running = !!status?.running;
     view.innerHTML = `
       <h1>Auto Apply</h1>
-      <p class="af-lede">Jobright Autofill jobs run one after another. A job that needs you stays paused, and the next job continues.</p>
+      <p class="af-lede">Jobright Autofill jobs run one after another. If a job fails or needs you, Auto Apply stops and waits for you to check it. Resume Ready applications reuse the tailored resume already saved for that job.</p>
       <div class="af-row">
         <button type="button" class="btn btn-primary" data-af="start" ${running ? 'disabled' : ''}>Start Auto Apply</button>
+        <button type="button" class="btn btn-primary" data-af="resume-ready" ${running ? 'disabled' : ''}>Apply Resume Ready</button>
         <button type="button" class="btn" data-af="stop" ${running ? '' : 'disabled'}>Stop</button>
         <button type="button" class="btn" data-af="retry-all" ${paused.length ? '' : 'disabled'}>Retry paused jobs</button>
       </div>
@@ -218,6 +219,10 @@
       const action = button.getAttribute('data-af');
       if (action === 'start') {
         await invoke('autoApply.start');
+        setOpen(false);
+      }
+      if (action === 'resume-ready') {
+        await invoke('autoApply.startResumeReady');
         setOpen(false);
       }
       if (action === 'stop') await invoke('autoApply.stop');

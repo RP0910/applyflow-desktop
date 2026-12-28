@@ -23,6 +23,7 @@ internal static class Paths
     public static string DataDir { get; private set; } = DefaultDataDir();
     public static string RendererDir => Path.Combine(AppContext.BaseDirectory, "www");
     public static string AssetsDir => Path.Combine(AppContext.BaseDirectory, "Assets");
+    public static string ApplyMindFixturesDir => Path.Combine(AppContext.BaseDirectory, "ApplyMind", "Fixtures");
     public static string IconPath => Path.Combine(AppContext.BaseDirectory, "icon.ico");
 
     public static string ElectronLocalState => Path.Combine(DataDir, "Local State");

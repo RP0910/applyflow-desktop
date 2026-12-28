@@ -38,7 +38,7 @@ internal sealed class UiDriver(WebView2 ui)
                 .find(t => t && t !== label) || '';
               const text = (document.querySelector('.apply-panel')?.innerText || '').replace(/\s+/g, ' ').trim();
               const mark = [...document.querySelectorAll('.apply-panel button')].some(b => /Mark as applied on Jobright/i.test(b.textContent || ''));
-              return { label, disabled: !!button?.disabled, hint, secondary, text: text.slice(0, 500), markJobright: mark };
+              return { label, disabled: !!button?.disabled, hint, secondary, text: text.length > 2400 ? text.slice(0, 1200) + " " + text.slice(-1200) : text, markJobright: mark };
             })()
             """);
         var node = JsonUtil.ParseNode(raw) as JsonObject;

@@ -43,6 +43,7 @@ internal static class Plan
         ["veteran"] = new("eeo.veteran", "veteran_status", "Veteran status"),
         ["disability"] = new("eeo.disability", "disability_status", "Disability status"),
         ["pronouns"] = new("eeo.pronouns", "pronouns", "Pronouns"),
+        ["sexual_orientation"] = new("eeo.sexual_orientation", "sexual_orientation", "Sexual orientation"),
         ["preferred_name"] = new("identity.preferred_name", "preferred_name", "Preferred name"),
         ["sms_consent"] = new("consent.sms", "sms_consent", "Consent to SMS about an application"),
         ["contact_employer"] = new("employment.contact_current", "contact_current_employer", "May contact current employer", null, FreshnessDays),

@@ -16,6 +16,7 @@
   let appVersion = '';
   let eligibleRetryAt = 0;
   let eligibleRetryUrl = '';
+  let activeProvider = '';
 
   const invoke = (method, ...args) => window.applyflow?.invoke(method, ...args);
 
@@ -37,6 +38,46 @@
       border-radius: 12px; padding: 14px 16px; margin-bottom: 10px;
     }
     #${VIEW_ID} .af-card h2 { margin: 0 0 4px; font-size: 15px; }
+    #${VIEW_ID} .af-tabs {
+      display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px;
+    }
+    #${VIEW_ID} .af-tab {
+      display: inline-flex; align-items: center; gap: 8px;
+      border: 1px solid var(--border, #e4e7eb); background: var(--surface, #fff);
+      color: var(--ink-2, #52606d); border-radius: 999px; padding: 7px 12px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    #${VIEW_ID} .af-tab:hover { border-color: #9fb3c8; color: var(--ink, #1f2933); }
+    #${VIEW_ID} .af-tab[aria-selected="true"] {
+      background: #0f5f75; border-color: #0f5f75; color: #fff;
+    }
+    #${VIEW_ID} .af-tab[aria-selected="true"] .af-dot { box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+    #${VIEW_ID} .af-tab .af-count { font-weight: 500; opacity: .85; font-size: 12px; }
+    #${VIEW_ID} .af-panel {
+      background: var(--surface, #fff); border: 1px solid var(--border, #e4e7eb);
+      border-radius: 14px; padding: 16px 16px 8px; margin-bottom: 16px;
+    }
+    #${VIEW_ID} .af-panel-head {
+      display: flex; justify-content: space-between; gap: 12px; align-items: flex-start;
+      flex-wrap: wrap; margin-bottom: 12px;
+    }
+    #${VIEW_ID} .af-panel-head h2 { margin: 0 0 4px; font-size: 18px; }
+    #${VIEW_ID} .af-account {
+      border: 1px solid var(--border, #e4e7eb); border-radius: 12px;
+      padding: 12px 14px; margin-bottom: 10px; background: var(--panel, #f8fafb);
+    }
+    #${VIEW_ID} .af-account h3 { margin: 0 0 4px; font-size: 14px; }
+    #${VIEW_ID} .af-order {
+      background: var(--surface, #fff); border: 1px solid var(--border, #e4e7eb);
+      border-radius: 14px; padding: 14px 16px; margin-bottom: 12px;
+    }
+    #${VIEW_ID} .af-order h2 { margin: 0 0 6px; font-size: 15px; }
+    #${VIEW_ID} .af-order-row {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 8px 0; border-top: 1px solid var(--border, #e4e7eb);
+    }
+    #${VIEW_ID} .af-order-row:first-of-type { border-top: 0; }
+    #${VIEW_ID} .af-order-name { flex: 1 1 180px; min-width: 0; font-size: 13px; font-weight: 600; }
     #${VIEW_ID} .af-meta { color: var(--ink-2, #52606d); font-size: 12px; margin-bottom: 6px; }
     #${VIEW_ID} .af-reason { margin: 0 0 10px; }
     #${VIEW_ID} .af-toggle { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 16px; }
@@ -87,8 +128,38 @@
   }[ch]));
 
   const providers = () => pool?.providers || [];
+  const catalog = () => pool?.catalog || [];
   const poolOn = () => pool?.usePool !== false;
   const balanceOn = () => pool?.balance !== false;
+  const providerOf = (item) => item?.provider || item?.id || '';
+
+  const groups = () => {
+    const items = providers();
+    const cat = catalog();
+    const ids = cat.length ? cat.map((entry) => entry.id) : [...new Set(items.map(providerOf))];
+    return ids.map((id) => {
+      const meta = cat.find((entry) => entry.id === id) || { id, label: items.find((item) => providerOf(item) === id)?.label || id, canAdd: true };
+      const accounts = items.filter((item) => providerOf(item) === id);
+      const ready = accounts.filter((item) => item.state === 'ready' && item.enabled !== false).length;
+      const enabled = accounts.filter((item) => item.enabled !== false).length;
+      return { ...meta, accounts, ready, enabled };
+    });
+  };
+
+  const currentGroup = () => {
+    const all = groups();
+    if (!all.some((group) => group.id === activeProvider)) activeProvider = all[0]?.id || '';
+    return all.find((group) => group.id === activeProvider) || all[0] || { id: '', label: '', accounts: [], canAdd: false };
+  };
+
+  const groupTone = (group) => {
+    if (group.accounts.some((item) => item.state === 'ready')) return 'ready';
+    if (group.accounts.some((item) => item.state === 'checking' || item.state === 'connecting')) return 'wait';
+    if (group.accounts.some((item) => item.limited || item.state === 'limited')) return 'limited';
+    return '';
+  };
+
+  const accountTitle = (item) => item.extra ? `Account ${item.slot || ''}`.trim() : 'Account 1';
 
   const tone = (state) => {
     if (state === 'ready') return 'ready';
@@ -117,31 +188,62 @@
     try {
       const usePool = poolOn();
       const balance = balanceOn();
+      const allGroups = groups();
+      const group = currentGroup();
       view.innerHTML = `
         <h1>GPTs</h1>
-        <p class="af-lede">Connect more than one GPT. Balancing chooses which GPT starts a new job. That job stays with the same GPT until the reply is finished. If a GPT hits a message limit or cannot finish, the job moves to another connected GPT. Manage connections here; Settings only chooses Claude API or these connected chats.</p>
+        <p class="af-lede">Choose a GPT tab, then connect one or more accounts for that service. Each account keeps its own browser profile on this computer. If one account hits a message limit, ApplyFlow can move the job to another connected account.</p>
         <label class="af-toggle">
           <input type="checkbox" data-af="pool" ${usePool ? 'checked' : ''} />
-          <span><strong>Use connected GPTs for generation</strong><br /><span class="af-meta">When this is on, ApplyFlow writes with the GPTs connected on this page. A usage limit on one GPT moves the job to another connected GPT.</span></span>
+          <span><strong>Use connected GPTs for generation</strong><br /><span class="af-meta">When this is on, ApplyFlow writes with the accounts connected on this page.</span></span>
         </label>
         <label class="af-toggle">
           <input type="checkbox" data-af="balance" ${balance ? 'checked' : ''} ${usePool ? '' : 'disabled'} />
-          <span><strong>Balance usage across GPT models</strong><br /><span class="af-meta">New jobs can start on the connected GPT with the fewest finished jobs. A job that already has a reply stays with that GPT. With this off, ApplyFlow keeps the preference order below and switches only after a limit.</span></span>
+          <span><strong>Balance usage across GPT accounts</strong><br /><span class="af-meta">New jobs can start on the connected account with the fewest finished jobs. With this off, ApplyFlow uses the generation order at the bottom of this page.</span></span>
         </label>
-        ${providers().map((item, index) => `
-          <div class="af-card">
-            <h2><span class="af-dot ${tone(item.state)}"></span>${escapeHtml(item.label)}</h2>
-            <div class="af-meta">${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}${item.next && balance ? ' · next' : ''} · ${balance ? 'preference' : 'try order'} ${index + 1}</div>
-            <p class="af-reason">${escapeHtml(item.detail || '')}</p>
-            <div class="af-row">
-              <label><input type="checkbox" data-af="enable" data-id="${escapeHtml(item.id)}" ${item.enabled ? 'checked' : ''} /> Use this GPT</label>
-              <button type="button" class="btn btn-primary" data-af="connect" data-id="${escapeHtml(item.id)}">${item.state === 'ready' ? 'Open' : 'Connect'}</button>
-              <button type="button" class="btn" data-af="signout" data-id="${escapeHtml(item.id)}">Sign out</button>
+        <div class="af-tabs" role="tablist" aria-label="GPT services">
+          ${allGroups.map((entry) => `
+            <button type="button" class="af-tab" role="tab" data-af="tab" data-id="${escapeHtml(entry.id)}" aria-selected="${entry.id === group.id ? 'true' : 'false'}">
+              <span class="af-dot ${groupTone(entry)}"></span>
+              <span>${escapeHtml(entry.label)}</span>
+              <span class="af-count">${entry.ready}/${entry.accounts.length || 0}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="af-panel" role="tabpanel">
+          <div class="af-panel-head">
+            <div>
+              <h2>${escapeHtml(group.label || 'GPT')}</h2>
+              <div class="af-meta">${group.ready} of ${group.accounts.length || 0} account${(group.accounts.length || 0) === 1 ? '' : 's'} connected. Add another account if this GPT hits a usage limit.</div>
+            </div>
+            <button type="button" class="btn btn-primary" data-af="add" data-id="${escapeHtml(group.id)}" ${group.canAdd === false ? 'disabled' : ''}>Add another ${escapeHtml(group.label || 'GPT')} account</button>
+          </div>
+          ${group.accounts.map((item) => `
+            <div class="af-account">
+              <h3><span class="af-dot ${tone(item.state)}"></span>${escapeHtml(accountTitle(item))}${item.next && balance ? ' · next' : ''}</h3>
+              <div class="af-meta">${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}${item.enabled === false ? ' · off' : ''}</div>
+              <p class="af-reason">${escapeHtml(item.detail || '')}</p>
+              <div class="af-row">
+                <label><input type="checkbox" data-af="enable" data-id="${escapeHtml(item.id)}" ${item.enabled ? 'checked' : ''} /> Use this account</label>
+                <button type="button" class="btn btn-primary" data-af="connect" data-id="${escapeHtml(item.id)}">${item.state === 'ready' ? 'Open' : 'Connect'}</button>
+                <button type="button" class="btn" data-af="signout" data-id="${escapeHtml(item.id)}">Sign out</button>
+                ${item.extra ? `<button type="button" class="btn" data-af="remove" data-id="${escapeHtml(item.id)}">Remove account</button>` : ''}
+              </div>
+            </div>
+          `).join('') || `<p class="af-meta">No accounts yet for this GPT.</p>`}
+        </div>
+        <div class="af-order">
+          <h2>Generation order</h2>
+          <p class="af-meta">${balance ? 'Balancing is on, so this order is only a tie-breaker. Turn balancing off to try accounts in this order.' : 'ApplyFlow tries enabled accounts in this order and moves on after a limit or failure.'}</p>
+          ${providers().map((item, index) => `
+            <div class="af-order-row">
+              <span class="af-dot ${tone(item.state)}"></span>
+              <span class="af-order-name">${index + 1}. ${escapeHtml(item.label)}${item.enabled === false ? ' · off' : ''}${item.next && balance ? ' · next' : ''}</span>
               <button type="button" class="btn" data-af="up" data-id="${escapeHtml(item.id)}" ${index === 0 ? 'disabled' : ''}>Move up</button>
               <button type="button" class="btn" data-af="down" data-id="${escapeHtml(item.id)}" ${index === providers().length - 1 ? 'disabled' : ''}>Move down</button>
             </div>
-          </div>
-        `).join('')}
+          `).join('')}
+        </div>
         ${busy ? `<p class="af-meta">${escapeHtml(busy)}</p>` : ''}
       `;
     } finally {
@@ -258,19 +360,24 @@
     const items = providers().filter((item) => item.enabled !== false);
     const ready = items.filter((item) => item.state === 'ready').length;
     const next = items.find((item) => item.next);
+    const railGroups = groups()
+      .map((group) => ({ ...group, accounts: group.accounts.filter((item) => item.enabled !== false) }))
+      .filter((group) => group.accounts.length);
     panel.innerHTML = `
       <div class="af-rail-head">
-        <span>${ready}/${items.length || 0} GPTs ready${next && balanceOn() ? ` · next ${escapeHtml(next.label)}` : ''}</span>
+        <span>${ready}/${items.length || 0} accounts ready${next && balanceOn() ? ` · next ${escapeHtml(next.label)}` : ''}</span>
         <button type="button" data-af-rail="manage">Manage</button>
       </div>
-      ${items.map((item) => `
-        <button type="button" class="af-rail-gpt" data-af-rail="open" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.detail || item.label)}">
-          <span class="af-dot ${tone(item.state)}" aria-hidden="true"></span>
-          <span class="af-rail-copy">
-            <span class="af-rail-name">${escapeHtml(item.label)}${item.next && balanceOn() ? ' · next' : ''}</span>
-            <span class="hint">${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}</span>
-          </span>
-        </button>
+      ${railGroups.map((group) => `
+        ${group.accounts.map((item) => `
+          <button type="button" class="af-rail-gpt" data-af-rail="open" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.detail || item.label)}">
+            <span class="af-dot ${tone(item.state)}" aria-hidden="true"></span>
+            <span class="af-rail-copy">
+              <span class="af-rail-name">${escapeHtml(group.accounts.length > 1 ? item.label : group.label)}${item.next && balanceOn() ? ' · next' : ''}</span>
+              <span class="hint">${escapeHtml(stateLabel(item))} · ${Number(item.uses) || 0} job${(Number(item.uses) || 0) === 1 ? '' : 's'}</span>
+            </span>
+          </button>
+        `).join('')}
       `).join('')}
     `;
   };
@@ -367,7 +474,7 @@
         </label>
         <label class="check">
           <input type="radio" name="af-resume-method" data-af-settings="pool" ${chatMethod ? 'checked' : ''} />
-          <span>Connected GPT chats<span class="hint" style="display:block">Write with the GPTs connected on the GPTs page. Usage is shared across those GPT models.</span></span>
+          <span>Connected GPT chats<span class="hint" style="display:block">Write with the GPT accounts connected on the GPTs page. Usage is shared across those accounts.</span></span>
         </label>
       </div>
       ${chatMethod ? `
@@ -423,20 +530,25 @@
       if (next !== text) node.textContent = next;
     }
     const privacyRow = [...document.querySelectorAll('button')].find((el) => (el.textContent || '').trim() === 'Sign out of DeepSeek Chat')?.parentElement;
-    const hasDuck = [...(privacyRow?.querySelectorAll('button') || [])].some((el) => /Sign out of Duck\.ai/.test(el.textContent || ''));
-    if (privacyRow && !hasDuck) {
-      for (const [id, label] of [['duck', 'Sign out of Duck.ai'], ['gemini', 'Sign out of Gemini']]) {
+    if (privacyRow) {
+      const wanted = providers().filter((item) => item.id !== 'claude' && item.id !== 'deepseek');
+      const existing = new Set([...privacyRow.querySelectorAll('[data-af-privacy-gpt]')].map((el) => el.getAttribute('data-af-privacy-gpt')));
+      for (const item of wanted) {
+        if (existing.has(item.id)) continue;
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-sm btn-danger';
-        button.dataset.afPrivacyGpt = id;
-        button.textContent = label;
+        button.dataset.afPrivacyGpt = item.id;
+        button.textContent = `Sign out of ${item.label}`;
         button.addEventListener('click', async () => {
-          await invoke('gptPool.signOut', id);
+          await invoke('gptPool.signOut', item.id);
           refresh();
         });
         privacyRow.appendChild(button);
       }
+      [...privacyRow.querySelectorAll('[data-af-privacy-gpt]')].forEach((el) => {
+        if (!wanted.some((item) => item.id === el.getAttribute('data-af-privacy-gpt'))) el.remove();
+      });
     }
   };
 
@@ -463,6 +575,11 @@
       if (!target) return;
       const action = target.getAttribute('data-af');
       const id = target.getAttribute('data-id');
+      if (action === 'tab' && id) {
+        activeProvider = id;
+        render();
+        return;
+      }
       if (action === 'connect' && id) {
         busy = `Opening ${id}…`;
         render();
@@ -474,6 +591,23 @@
         busy = `Signing out of ${id}…`;
         render();
         await invoke('gptPool.signOut', id);
+        busy = '';
+        await refresh();
+      }
+      if (action === 'add' && id) {
+        activeProvider = id;
+        busy = `Adding another ${id} account…`;
+        render();
+        try { pool = await invoke('gptPool.addAccount', id); }
+        catch (e) { busy = e?.message || 'Could not add that account.'; render(); return; }
+        busy = '';
+        await refresh();
+      }
+      if (action === 'remove' && id) {
+        busy = `Removing ${id}…`;
+        render();
+        try { pool = await invoke('gptPool.removeAccount', id); }
+        catch (e) { busy = e?.message || 'Could not remove that account.'; render(); return; }
         busy = '';
         await refresh();
       }

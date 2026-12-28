@@ -1,0 +1,280 @@
+[
+  {
+    "factKey": "location.current",
+    "normalized": "where are you currently located city state / country",
+    "question": "Where are you currently located? (city, state / country)",
+    "options": []
+  },
+  {
+    "factKey": "eeo.disability",
+    "normalized": "disability voluntary",
+    "question": "Disability status (voluntary)",
+    "options": [
+      "Yes",
+      "I have a disability",
+      "No",
+      "I do not have a disability",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.race_ethnicity",
+    "normalized": "- a person of cuban mexican puerto rican south or central american or other spanish culture or origin regardless of race .white not - a person having orig",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having orig",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ]
+  },
+  {
+    "factKey": "eeo.veteran",
+    "normalized": "veteran_status",
+    "question": "Veteran Status",
+    "options": [
+      "I identify as one or more of the classifications of protected veteran listed above",
+      "I am not a protected veteran",
+      "I decline to self-identify for protected veteran status"
+    ]
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "are you now or will you in the future visa_sponsorship or other employer support to secure or maintain authorization to work in the united_states other em",
+    "question": "Are you now or will you in the future require sponsorship or other employer support to secure or maintain authorization to work in the United States? [“Other em",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "are you authorized_to_work lawfully in the united_states for dandy this_job has application limitsplease note that cand",
+    "question": "Are you authorized to work lawfully in the United States for Dandy? This job has application limitsPlease note that cand",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "will you now or in the future require visa_sponsorship for employment",
+    "question": "Will you now or in the future require visa sponsorship for employment?",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "factKey": "eeo.gender",
+    "normalized": "gender voluntary",
+    "question": "Gender (voluntary)",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.race_ethnicity",
+    "normalized": "race / race voluntary",
+    "question": "Race / ethnicity (voluntary)",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.gender",
+    "normalized": "how would you describe your gender mark all that apply",
+    "question": "How would you describe your gender identity? (mark all that apply)",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.disability",
+    "normalized": "do you have a disability or chronic condition physical visual auditory cognitive mental emotional or other that substantially limits one or more of your major life activities including mobility communication seeing hearing speaking and learning",
+    "question": "Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, or other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), and learning?",
+    "options": [
+      "Yes, I have a disability",
+      "No, I do not have a disability",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.veteran",
+    "normalized": "are you a veteran or active member of the united_states veteran_status",
+    "question": "Are you a veteran or active member of the United States Armed Forces?",
+    "options": [
+      "I am not a protected veteran",
+      "I identify as a protected veteran",
+      "I am a veteran but not a protected veteran",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.gender",
+    "normalized": "gender",
+    "question": "Gender",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "eeo.race_ethnicity",
+    "normalized": "please identify your race",
+    "question": "Please identify your race",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ]
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "will you now or in the future require tebra to commence sponsor an immigration case in order to employ you for example h-1b or other employment-based immigration case",
+    "question": "Will you now or in the future require Tebra to commence (“sponsor”) an immigration case in order to employ you (for example, H-1B or other employment-based immigration case)?",
+    "options": []
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "are you legally authorized_to_work in the country where this_job is located this_job has application limitsplease note",
+    "question": "Are you legally authorized to work in the country where this role is located? This job has application limitsPlease Note",
+    "options": []
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "will you now or in the future require visa_sponsorship to work in the country where this_job is located this_job has a",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located? This job has a",
+    "options": []
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "are you legally authorized_to_work in the country where this_job is located",
+    "question": "Are you legally authorized to work in the country where this role is located?",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "will you now or in the future require visa_sponsorship to work in the country where this_job is located",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located?",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "are you legally authorized_to_work in the united_states",
+    "question": "Are you legally authorized to work in the United States?",
+    "options": [
+      "Yes",
+      "No"
+    ]
+  },
+  {
+    "factKey": "eeo.race_ethnicity",
+    "normalized": "race",
+    "question": "Race",
+    "options": []
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "if hired can you produce acceptable evidence of your identity and authorization to work in the country where this_job is located",
+    "question": "If hired, can you produce acceptable evidence of your identity and authorization to work in the country where this position is located?",
+    "options": []
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "if hired will you require immigration assistance or employer sponsorship from nebius to begin employment or at any time in the future to continue working lawfully in the country where this_job is located",
+    "question": "If hired, will you require immigration assistance or employer sponsorship from Nebius to begin employment or at any time in the future to continue working lawfully in the country where this position is located?",
+    "options": []
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "will you now or in the future require employer visa_sponsorship visa status e.g. h-1b",
+    "question": "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
+    "options": []
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "are you legally authorized_to_work in the country you are based in",
+    "question": "Are you legally authorized to work in the country you are based in?",
+    "options": []
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "will you now or in the future need an employer to sponsor you for a work visa e.g. h-1b etc in the country where you will be working",
+    "question": "Will you now or in the future need an employer to sponsor you for a work visa (e.g., H-1B, etc) in the country where you will be working?",
+    "options": [
+      "Yes, I will need sponsorship for a work visa.",
+      "No, I will not need sponsorship for a work visa."
+    ]
+  },
+  {
+    "factKey": "eeo.gender",
+    "normalized": "input gender",
+    "question": "Input gender",
+    "options": [
+      "Male",
+      "Female",
+      "Decline to self-identify"
+    ]
+  },
+  {
+    "factKey": "eeo.race_ethnicity",
+    "normalized": "- a person of cuban mexican puerto rican south or central american or other spanish culture or origin regardless of race .white not - a person having origins in any of the original peoples of eu",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having origins in any of the original peoples of Eu",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ]
+  },
+  {
+    "factKey": "sponsorship.US",
+    "normalized": "do you currently or will you in the future require employer sponsored authorized_to_work in that location",
+    "question": "Do you currently or will you in the future require employer sponsored work authorization in that location?",
+    "options": []
+  },
+  {
+    "factKey": "work_authorization.US",
+    "normalized": "are you authorized_to_work lawfully in the united_states for tebra",
+    "question": "Are you authorized to work lawfully in the United States for Tebra?",
+    "options": []
+  }
+]

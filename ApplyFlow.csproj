@@ -13,7 +13,7 @@
     <NoWarn>$(NoWarn);WFO0003;WFAC010</NoWarn>
     <AssemblyName>ApplyFlow</AssemblyName>
     <RootNamespace>ApplyFlow.Desktop</RootNamespace>
-    <Version>2.3.22</Version>
+    <Version>2.3.23</Version>
     <Product>ApplyFlow</Product>
   </PropertyGroup>
 
@@ -25,6 +25,9 @@
 
   <ItemGroup>
     <Content Include="Assets\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="ApplyMind\Fixtures\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="www\**\*">

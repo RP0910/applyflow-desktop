@@ -79,9 +79,27 @@ internal static class Train
     public static bool ShouldActivate(JsonObject? current, JsonObject next)
     {
         if (current is null) return true;
+        if (next["records"].AsInt() > current["records"].AsInt()) return true;
         if (current["reranker"]?["heldOutTop1"] != null && next["reranker"]?["heldOutTop1"] is null) return false;
         static double Score(JsonObject b) => (b["reranker"]?["heldOutTop1"] ?? b["reranker"]?["trainTop1"]).AsNumber() ?? 0;
         return Score(next) + 1e-9 >= Score(current);
+    }
+
+    public static double ScorePair(JsonObject? model, TrainingRecord query, TrainingRecord candidate)
+    {
+        var weights = RankWeights(model);
+        return RankScore(weights, query, candidate);
+    }
+
+    private static double[] RankWeights(JsonObject? model)
+    {
+        if (model?["reranker"]?["weights"] is JsonArray arr && arr.Count > 0)
+        {
+            var weights = new double[arr.Count];
+            for (var i = 0; i < arr.Count; i++) weights[i] = arr[i].AsNumber() ?? 0;
+            return weights;
+        }
+        return [0d, 1, 0, 0, 0];
     }
 
     private static (HashSet<string> Train, HashSet<string> Held) SplitPatterns(List<string> patternIds)

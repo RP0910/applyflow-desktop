@@ -17,7 +17,10 @@ internal static class Catalog
                 "Are you eligible to work in this country?",
                 "Are you legally authorized to work in the country you are based in?",
                 "Are you legally authorized to work in the country where this role is located?",
+                "Are you authorized to work in the country where the job is located?",
                 "Are you authorized to work lawfully in the United States for this employer?",
+                "Work authorization status",
+                "Current work authorization status",
                 "If hired, can you produce acceptable evidence of your identity and authorization to work in the country where this position is located?",
             ],
             ["Yes", "No"]),
@@ -33,8 +36,11 @@ internal static class Catalog
                 "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
                 "Will you now or in the future need an employer to sponsor you for a work visa (e.g., H-1B, etc) in the country where you will be working?",
                 "Will you now or in the future require visa sponsorship to work in the country where this role is located?",
+                "Will you now or in the future require sponsorship for employment visa status in this country?",
                 "Do you currently or will you in the future require employer sponsored work authorization in that location?",
                 "If hired, will you require immigration assistance or employer sponsorship to begin employment or at any time in the future to continue working lawfully in the country where this position is located?",
+                "Will you now or in the future require sponsorship to work in the U.S.?",
+                "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?",
             ],
             ["Yes", "No"]),
         new("age_18", "Are you at least 18 years of age?",
@@ -64,6 +70,7 @@ internal static class Catalog
                 "Are you able to commute to the office?",
                 "Willingness to work in office",
                 "Can you work hybrid (e.g. 3 days on-site)?",
+                "Are you able to work from our US office three days per week?",
             ],
             ["Yes", "No"]),
         new("travel", "Are you willing to travel for this position?",
@@ -71,6 +78,9 @@ internal static class Catalog
                 "Willingness to travel",
                 "Can you travel as needed?",
                 "Travel percentage acceptance",
+                "Are you willing to travel",
+                "Are you able to travel",
+                "This role requires travel",
             ],
             ["Yes", "No", "Limited travel only"]),
         new("remote_location", "Where are you currently located? (city, state / country)",
@@ -85,7 +95,10 @@ internal static class Catalog
                 "Place of Residence City",
                 "Location",
                 "Location (City)",
+                "Candidate Location",
                 "What City and State do you live in?",
+                "If \"other\" above, please specify city and state.",
+                "Please specify city and state",
             ],
             []),
         new("salary_expectation", "What are your salary expectations?",
@@ -100,6 +113,11 @@ internal static class Catalog
                 "What are your hourly/salary expectations?",
                 "Please indicate your desired salary range for this position",
                 "What is your desired salary range for this role, including base and any variable or on-target earnings?",
+                "What is your base salary expectation?",
+                "Base salary expectation",
+                "What are your salary requirements?",
+                "Salary requirement",
+                "What is your expected compensation?",
             ],
             []),
         new("current_salary", "What is your current or most recent compensation?",
@@ -114,6 +132,7 @@ internal static class Catalog
                 "Available start date",
                 "Earliest start date",
                 "When are you available to start?",
+                "When can you start a new role?",
                 "What is your notice period?",
                 "Notice period",
             ],
@@ -153,6 +172,8 @@ internal static class Catalog
                 "Do any of your relatives work here?",
                 "Family members employed by the company?",
                 "Related to a current employee?",
+                "Do you have any relatives currently employed",
+                "Are you related to anyone who works here?",
             ],
             ["Yes", "No"]),
         new("years_total", "How many years of professional experience do you have?",
@@ -176,6 +197,9 @@ internal static class Catalog
                 "Highest degree",
                 "Education level",
                 "Highest educational qualification",
+                "Do you have a bachelor's degree?",
+                "Do you have a bachelor's degree (4-year degree)?",
+                "Do you have a bachelor's degree (4-year degree) in Computer Science, Computer Engineering, or closely related STEM field?",
             ],
             ["High school", "Associate", "Bachelor's", "Master's", "Doctorate / PhD", "Other", "Prefer not to say"]),
         new("linkedin", "LinkedIn profile URL",
@@ -217,6 +241,7 @@ internal static class Catalog
                 "Source of application",
                 "How did you first hear about this job?",
                 "How did you hear about the position?",
+                "How did you hear about Twilio?",
                 "Source Details",
                 "Source Detail",
             ],
@@ -258,6 +283,8 @@ internal static class Catalog
                 "Military service status",
                 "Are you a veteran or active member of the United States Armed Forces?",
                 "Veteran Status",
+                "VeteranStatus",
+                "Protected Veteran Status",
             ],
             ["I am not a protected veteran", "I identify as a protected veteran", "I am a veteran but not a protected veteran", "Prefer not to say"]),
         new("disability", "Disability status (voluntary)",
@@ -274,6 +301,14 @@ internal static class Catalog
                 "What are your pronouns?",
             ],
             ["he/him", "she/her", "they/them", "Prefer not to say"]),
+        new("sexual_orientation", "Sexual orientation (voluntary)",
+            [
+                "How would you describe your sexual orientation?",
+                "How would you describe your sexual orientation? (mark all that apply)",
+                "Voluntary Self-Identification of Sexual Orientation",
+                "Sexual orientation",
+            ],
+            ["I don't wish to answer", "Prefer not to say"]),
         new("privacy_consent", "I agree to the privacy policy / data processing terms",
             [
                 "Privacy consent",
@@ -306,6 +341,7 @@ internal static class Catalog
                 "Non-compete agreement",
                 "Restrictive covenant",
                 "Do you have a non-compete?",
+                "Do you currently have, or are you subject to, any non-compete, non-solicitation, confidentiality, or other restrictive agreements with a current or former employer that may limit or affect your ability to perform in a role at Impiricus?",
             ],
             ["Yes", "No"]),
         new("preferred_name", "Preferred first name / name you go by",
@@ -320,4 +356,43 @@ internal static class Catalog
     private static readonly Dictionary<string, CatalogQuestion> ById = Questions.ToDictionary(q => q.Id);
 
     public static CatalogQuestion? Find(string id) => ById.GetValueOrDefault(id);
+
+    public static CatalogQuestion? Match(string question)
+    {
+        var live = ApplyFlow.Desktop.ApplyMind.Questions.Canonicalize(question).Trim();
+        if (live.Length == 0) return null;
+        var compact = live.Replace(" ", "", StringComparison.Ordinal);
+        foreach (var item in Questions)
+        {
+            foreach (var text in item.Aliases.Prepend(item.Prompt))
+            {
+                var alias = ApplyFlow.Desktop.ApplyMind.Questions.Canonicalize(text).Trim();
+                if (alias == live || alias.Replace(" ", "", StringComparison.Ordinal) == compact) return item;
+            }
+        }
+        return null;
+    }
+
+    public static CatalogQuestion? MatchLoose(string question)
+    {
+        var exact = Match(question);
+        if (exact != null) return exact;
+        CatalogQuestion? best = null;
+        var bestScore = 0d;
+        foreach (var item in Questions)
+        {
+            foreach (var text in item.Aliases.Prepend(item.Prompt))
+            {
+                var words = ApplyFlow.Desktop.ApplyMind.Questions.QuestionWords(text);
+                if (words.Count < 2) continue;
+                var score = ApplyFlow.Desktop.ApplyMind.Questions.QuestionSimilarity(question, text);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = item;
+                }
+            }
+        }
+        return bestScore >= 0.78 ? best : null;
+    }
 }

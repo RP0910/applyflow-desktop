@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using ApplyFlow.Desktop.ApplyMind;
 using ApplyFlow.Desktop.Browser;
 using ApplyFlow.Desktop.Host;
 
@@ -8,6 +9,7 @@ internal sealed class Runner(
     Queue queue,
     JobsBrowser browser,
     UiDriver ui,
+    Service mind,
     Func<Task> ensureReady,
     Action showApply,
     Action<string, object?> emit,
@@ -19,6 +21,8 @@ internal sealed class Runner(
     private Task? _loop;
     private string _label = "Idle";
     private string? _currentKey;
+    private bool _resumeReadyOnly;
+    private readonly Dictionary<string, int> _fillTries = new(StringComparer.OrdinalIgnoreCase);
 
     public bool Running => _loop is { IsCompleted: false };
 
@@ -48,10 +52,23 @@ internal sealed class Runner(
     public void Start()
     {
         if (Running) return;
+        _resumeReadyOnly = false;
         queue.RecoverInterrupted();
         _cancel = new CancellationTokenSource();
         _loop = RunAsync(_cancel.Token);
         Publish();
+    }
+
+    public object StartResumeReady()
+    {
+        if (Running) return Status();
+        _resumeReadyOnly = true;
+        queue.RecoverInterrupted();
+        var queued = queue.EnqueueResumeReady();
+        _cancel = new CancellationTokenSource();
+        _loop = RunAsync(_cancel.Token);
+        Publish();
+        return new { queued, status = Status() };
     }
 
     public object RetryPaused(string? jobKey = null)
@@ -77,7 +94,12 @@ internal sealed class Runner(
             await ensureReady();
             showApply();
             await ReleasePanelAsync(cancel);
-            await CollectAsync(cancel);
+            if (_resumeReadyOnly)
+            {
+                var queued = queue.EnqueueResumeReady();
+                SetLabel(queued == 0 ? "No Resume Ready applications to apply." : $"Applying {queued} Resume Ready application(s)…");
+            }
+            else await CollectAsync(cancel);
 
             while (!cancel.IsCancellationRequested)
             {
@@ -88,16 +110,20 @@ internal sealed class Runner(
                     break;
                 }
 
-                var job = queue.NextQueued();
+                var job = _resumeReadyOnly ? queue.NextQueuedResumeReady() : queue.NextQueued();
                 if (job is null)
                 {
-                    await CollectAsync(cancel);
-                    job = queue.NextQueued();
+                    if (!_resumeReadyOnly) await CollectAsync(cancel);
+                    job = _resumeReadyOnly ? queue.NextQueuedResumeReady() : queue.NextQueued();
                     if (job is null)
                     {
-                        SetLabel(queue.Count(Queue.Paused) > 0
-                            ? $"Finished this list. {queue.Count(Queue.Paused)} job(s) stay paused for you."
-                            : "Finished this Jobright list.");
+                        SetLabel(_resumeReadyOnly
+                            ? (queue.Count(Queue.Paused) > 0
+                                ? $"Finished Resume Ready applications. {queue.Count(Queue.Paused)} job(s) stay paused for you."
+                                : "Finished Resume Ready applications.")
+                            : queue.Count(Queue.Paused) > 0
+                                ? $"Finished this list. {queue.Count(Queue.Paused)} job(s) stay paused for you."
+                                : "Finished this Jobright list.");
                         notify("Auto Apply finished", _label);
                         break;
                     }
@@ -110,19 +136,27 @@ internal sealed class Runner(
                 {
                     var outcome = await ApplyOneAsync(job, cancel);
                     queue.Mark(job.JobKey, outcome.Status, outcome.Reason);
-                    if (outcome.Status == Queue.Paused)
+                    if (outcome.Status != Queue.Applied && outcome.Status != Queue.Skipped)
                     {
                         var paused = queue.Get(job.JobKey) ?? job;
-                        notify("Job paused", string.IsNullOrWhiteSpace(paused.Company)
+                        var reason = string.IsNullOrWhiteSpace(paused.Company)
                             ? $"{paused.Title}: {outcome.Reason}"
-                            : $"{paused.Title} at {paused.Company}: {outcome.Reason}");
+                            : $"{paused.Title} at {paused.Company}: {outcome.Reason}";
+                        notify("Job paused", reason);
+                        SetLabel($"Stopped for you to check. {reason}");
+                        notify("Auto Apply stopped", "A job needs your check before Auto Apply continues.");
+                        break;
                     }
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception e)
                 {
                     queue.Mark(job.JobKey, Queue.Paused, e.Message);
-                    notify("Job paused", $"{job.Title} at {job.Company}: {e.Message}");
+                    var reason = $"{job.Title} at {job.Company}: {e.Message}";
+                    notify("Job paused", reason);
+                    SetLabel($"Stopped for you to check. {reason}");
+                    notify("Auto Apply stopped", "A job needs your check before Auto Apply continues.");
+                    break;
                 }
 
                 await ReleasePanelAsync(cancel);
@@ -212,6 +246,7 @@ internal sealed class Runner(
     private async Task<(string Status, string? Reason)> ApplyOneAsync(QueueJob job, CancellationToken cancel)
     {
         if (queue.AlreadyApplied(job.JobKey)) return (Queue.Skipped, "Already applied.");
+        _fillTries.Clear();
 
         browser.NavigateJobs(job.Url);
         await browser.WaitForJobsAsync(url => IsThisJob(url, job), cancel);
@@ -347,18 +382,52 @@ internal sealed class Runner(
     {
         var started = Environment.TickCount64;
         var submitted = false;
+        var fillPasses = 0;
+        var stallKey = "";
+        var remembered = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         while (Environment.TickCount64 - started < 15 * 60_000)
         {
             cancel.ThrowIfCancellationRequested();
             var panel = await ui.ReadAsync();
-            if (panel.Label is "Applied" or "Back to search results")
-                return (Queue.Applied, null);
-            if (queue.AlreadyApplied(_currentKey ?? ""))
-                return (Queue.Applied, null);
-
-            if (!submitted && !panel.Disabled && panel.Label == "Submit application")
+            if (panel.Label is "Applied" or "Back to search results" || queue.AlreadyApplied(_currentKey ?? ""))
             {
+                await RememberFilledAsync(remembered);
+                LearnSuccessful(remembered);
+                return (Queue.Applied, null);
+            }
+
+            if (ApplyStillWorking(panel))
+            {
+                await Task.Delay(700, cancel);
+                continue;
+            }
+
+            await FindTrainAndFillAsync(remembered, cancel);
+            panel = await ui.ReadAsync();
+
+            if (!submitted && panel.Label == "Submit application")
+            {
+                if (panel.Disabled)
+                {
+                    fillPasses++;
+                    if (fillPasses < 4)
+                    {
+                        await Task.Delay(700, cancel);
+                        continue;
+                    }
+                    var leftover = await RemainingRequiredAsync();
+                    if (leftover.Legal)
+                        return (Queue.Paused, "A legal acknowledgement needs you before submit.");
+                    if (leftover.Unmatched.Count > 0)
+                        return (Queue.Paused, leftover.Unmatched.Count == 1
+                            ? "A question still needs an answer ApplyMind could not find yet."
+                            : $"{leftover.Unmatched.Count} questions still need answers ApplyMind could not find yet.");
+                    return (Queue.Paused, PauseReason(panel));
+                }
+                await RememberFilledAsync(remembered);
                 submitted = await ui.ClickPrimaryAsync("Submit application");
+                fillPasses = 0;
+                stallKey = "";
                 await Task.Delay(800, cancel);
                 continue;
             }
@@ -368,24 +437,50 @@ internal sealed class Runner(
                 await ReleasePanelAsync(cancel);
                 continue;
             }
-            if (panel.Label is "Continue")
+            if (panel.Label is "Continue" || panel.Label.Contains("question", StringComparison.OrdinalIgnoreCase))
             {
-                var stayed = true;
-                for (var i = 0; i < 16; i++)
+                await FindTrainAndFillAsync(remembered, cancel);
+                panel = await ui.ReadAsync();
+                if (FormUnreachable(panel))
                 {
-                    await Task.Delay(700, cancel);
-                    panel = await ui.ReadAsync();
-                    if (panel.Label is not "Continue") { stayed = false; break; }
+                    fillPasses = stallKey == "form" ? fillPasses + 1 : 1;
+                    stallKey = "form";
+                    if (fillPasses < 3)
+                    {
+                        if (panel.Label is "Continue") await ui.ClickPrimaryAsync("Continue");
+                        await Task.Delay(800, cancel);
+                        continue;
+                    }
+                    return (Queue.Paused, PauseReason(panel));
                 }
-                if (stayed) return (Queue.Paused, PauseReason(panel));
+                var leftover = await RemainingRequiredAsync();
+                if (leftover.Legal)
+                    return (Queue.Paused, "A legal acknowledgement needs you before submit.");
+                if (leftover.Unmatched.Count > 0)
+                {
+                    var key = string.Join("|", leftover.Unmatched);
+                    fillPasses = key == stallKey ? fillPasses + 1 : 1;
+                    stallKey = key;
+                    if (fillPasses < 3)
+                    {
+                        await Task.Delay(700, cancel);
+                        continue;
+                    }
+                    return (Queue.Paused, leftover.Unmatched.Count == 1
+                        ? "A required question is still empty after ApplyMind tried to fill it."
+                        : $"{leftover.Unmatched.Count} required questions are still empty after ApplyMind tried to fill them.");
+                }
+                if (panel.Label is "Continue" || (await ui.ReadAsync()).Label is "Continue")
+                    await ui.ClickPrimaryAsync("Continue");
+                fillPasses = 0;
+                stallKey = "";
+                await Task.Delay(800, cancel);
                 continue;
             }
             if (panel.Label is "Done" or "Open employer site")
                 return (Queue.Paused, string.IsNullOrWhiteSpace(panel.Hint) || Queue.IsProgressReason(panel.Hint) ? panel.Label : panel.Hint);
             if (panel.Text.Contains("SKIPPED — Apply Now", StringComparison.OrdinalIgnoreCase))
                 return (Queue.Skipped, "Apply Now is not supported.");
-            if (panel.Label.Contains("question", StringComparison.OrdinalIgnoreCase))
-                return (Queue.Paused, panel.Label);
 
             await Task.Delay(700, cancel);
         }
@@ -402,6 +497,13 @@ internal sealed class Runner(
         }
     }
 
+    private static bool FormUnreachable(PanelState panel) =>
+        panel.Text.Contains("could not find the Apply button", StringComparison.OrdinalIgnoreCase)
+        || panel.Text.Contains("couldn’t reach the application form", StringComparison.OrdinalIgnoreCase)
+        || panel.Text.Contains("couldn't reach the application form", StringComparison.OrdinalIgnoreCase)
+        || panel.Text.Contains("didn't open", StringComparison.OrdinalIgnoreCase)
+        || panel.Text.Contains("didn’t open", StringComparison.OrdinalIgnoreCase);
+
     private static string PauseReason(PanelState panel)
     {
         if (!string.IsNullOrWhiteSpace(panel.Hint) && panel.Hint != "Continue" && panel.Hint != "Needs your attention" && !Queue.IsProgressReason(panel.Hint)) return panel.Hint;
@@ -412,6 +514,228 @@ internal sealed class Runner(
             return "A security check needs you.";
         if (panel.Text.Contains("sign in", StringComparison.OrdinalIgnoreCase)) return "A site wants you to sign in.";
         return "This job needs you before it can be submitted.";
+    }
+
+    private async Task FindTrainAndFillAsync(Dictionary<string, JsonObject> remembered, CancellationToken cancel)
+    {
+        try
+        {
+            var scan = await SendPageAsync("AF_SCAN_FIELDS");
+            if (scan?["fields"] is JsonArray fields)
+            {
+                var blanks = new JsonArray();
+                foreach (var node in fields)
+                {
+                    if (node is not JsonObject field) continue;
+                    var current = (field["currentValue"].AsString() ?? "").Trim();
+                    var query = FieldQuery(field);
+                    if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
+                    var copy = field.DeepClone()!.AsObject();
+                    if (_currentKey is { Length: > 0 }) copy["jobKey"] = _currentKey;
+                    blanks.Add(copy);
+                }
+                if (blanks.Count > 0) mind.FindAndTrain(blanks, _currentKey is { Length: > 0 } ? new JsonObject { ["jobKey"] = _currentKey } : null);
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
+        await FillRemainingAsync(remembered, cancel);
+    }
+
+    private async Task FillRemainingAsync(Dictionary<string, JsonObject> remembered, CancellationToken cancel)
+    {
+        try
+        {
+            var scan = await SendPageAsync("AF_SCAN_FIELDS");
+            if (scan?["fields"] is not JsonArray fields) return;
+            RememberFields(remembered, fields);
+            foreach (var node in fields)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (node is not JsonObject field) continue;
+                var control = field["control"].AsString() ?? "";
+                var label = (field["label"].AsString() ?? "").Trim();
+                var current = (field["currentValue"].AsString() ?? "").Trim();
+                var sensitive = field["sensitive"].AsString() ?? "";
+                if (control is "file" || label.Length == 0) continue;
+                if (sensitive == "legal_consent") continue;
+                var query = FieldQuery(field);
+                if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
+                var answer = mind.Exact(query);
+                if (string.IsNullOrWhiteSpace(answer)) continue;
+                var fieldId = field["fieldId"].AsString() ?? "";
+                if (fieldId.Length == 0) continue;
+                var tryKey = fieldId + "|" + answer;
+                _fillTries[tryKey] = _fillTries.GetValueOrDefault(tryKey) + 1;
+                if (_fillTries[tryKey] > 3) continue;
+                var filled = await AnswerFieldAsync(fieldId, answer);
+                if (!filled) await FillFieldAsync(fieldId, answer, control);
+            }
+            await RememberFilledAsync(remembered);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
+    }
+
+    private async Task RememberFilledAsync(Dictionary<string, JsonObject> remembered)
+    {
+        try
+        {
+            var scan = await SendPageAsync("AF_SCAN_FIELDS");
+            if (scan?["fields"] is JsonArray fields) RememberFields(remembered, fields);
+        }
+        catch (Exception) { }
+    }
+
+    private static void RememberFields(Dictionary<string, JsonObject> remembered, JsonArray fields)
+    {
+        foreach (var node in fields)
+        {
+            if (node is not JsonObject field) continue;
+            var label = (field["label"].AsString() ?? "").Trim();
+            var value = (field["currentValue"].AsString() ?? "").Trim();
+            if (label.Length == 0 || IsBlankValue(value)) continue;
+            remembered[label] = field.DeepClone()!.AsObject();
+        }
+    }
+
+    private void LearnSuccessful(Dictionary<string, JsonObject> remembered)
+    {
+        if (remembered.Count == 0) return;
+        var fields = new JsonArray();
+        foreach (var field in remembered.Values) fields.Add(field.DeepClone());
+        try { mind.LearnSuccessfulApplication(fields); }
+        catch (Exception) { }
+    }
+
+    private async Task<bool> AnswerFieldAsync(string fieldId, string value)
+    {
+        try
+        {
+            var result = await browser.SendAsync(new JsonObject
+            {
+                ["type"] = "AF_ANSWER_FIELD",
+                ["fieldId"] = fieldId,
+                ["value"] = value,
+            }) as JsonObject;
+            return result?["ok"].AsBool() == true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> FillFieldAsync(string fieldId, string value, string control = "text")
+    {
+        try
+        {
+            var result = await browser.SendAsync(new JsonObject
+            {
+                ["type"] = "AF_FILL_FIELDS",
+                ["instructions"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["fieldId"] = fieldId,
+                        ["kind"] = "value",
+                        ["value"] = value,
+                        ["suggest"] = control is "combobox" or "select",
+                    },
+                },
+            }) as JsonObject;
+            return result?["ok"].AsBool() == true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private async Task<(bool Legal, List<string> Unmatched)> RemainingRequiredAsync()
+    {
+        var unmatched = new List<string>();
+        var legal = false;
+        try
+        {
+            var scan = await SendPageAsync("AF_SCAN_FIELDS");
+            if (scan?["fields"] is not JsonArray fields) return (false, unmatched);
+            foreach (var node in fields)
+            {
+                if (node is not JsonObject field) continue;
+                var control = field["control"].AsString() ?? "";
+                if (control == "file") continue;
+                var current = (field["currentValue"].AsString() ?? "").Trim();
+                var query = FieldQuery(field);
+                if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
+                var required = field["required"].AsBool() == true;
+                var sensitive = field["sensitive"].AsString() ?? "";
+                var label = (field["label"].AsString() ?? "").Trim();
+                if (sensitive == "legal_consent")
+                {
+                    legal = true;
+                    continue;
+                }
+                if (!required) continue;
+                unmatched.Add(label);
+            }
+        }
+        catch (Exception) { }
+        return (legal, unmatched);
+    }
+
+    private JsonObject FieldQuery(JsonObject field) => new()
+    {
+        ["question"] = (field["label"].AsString() ?? "").Trim(),
+        ["control"] = field["control"].AsString() ?? "text",
+        ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
+        ["sensitive"] = field["sensitive"].AsString() ?? "",
+        ["jobKey"] = _currentKey,
+    };
+
+    private static bool NeedsCityRefill(JsonObject field, string current)
+    {
+        var label = (field["label"].AsString() ?? "").Trim();
+        var name = field["name"].AsString() ?? "";
+        if (!label.Contains("location (city)", StringComparison.OrdinalIgnoreCase) && name != "candidate-location")
+            return false;
+        return current.Contains("other us city", StringComparison.OrdinalIgnoreCase)
+            || current.Contains("other u.s. city", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool CityAlreadyFilled(JsonObject field, string current)
+    {
+        if (IsBlankValue(current) || NeedsCityRefill(field, current)) return false;
+        var label = (field["label"].AsString() ?? "").Trim();
+        var name = field["name"].AsString() ?? "";
+        if (!label.Contains("location (city)", StringComparison.OrdinalIgnoreCase) && name != "candidate-location" && !label.Equals("Location", StringComparison.OrdinalIgnoreCase) && !label.Equals("City", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return current.Length > 2
+            && !current.Equals("Location (City)", StringComparison.OrdinalIgnoreCase)
+            && !current.Equals("Location (City)*", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool ApplyStillWorking(PanelState panel)
+    {
+        var text = $"{panel.Label} {panel.Hint}";
+        return text.Contains("Filling", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Opening", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Reading this step", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Replacing your resume", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Attaching", StringComparison.OrdinalIgnoreCase)
+            || panel.Label.EndsWith("…")
+            || panel.Label.EndsWith("...");
+    }
+
+    private static bool IsBlankValue(string value)
+    {
+        var text = value.Trim();
+        return text.Length == 0
+            || text.Equals("select", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("select one", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("choose one", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("start typing...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<JsonObject?> SendPageAsync(string type) =>

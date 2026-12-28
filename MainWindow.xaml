@@ -32,6 +32,7 @@
                 <MenuItem Header="Settings" InputGestureText="Ctrl+," Tag="settings" Click="ShowView" />
                 <Separator />
                 <MenuItem Header="Find an application…" InputGestureText="Ctrl+F" Click="FindApplication" />
+                <MenuItem Header="Toggle menu" InputGestureText="Ctrl+B" Click="ToggleRail" />
                 <Separator />
                 <MenuItem Header="Reload page" InputGestureText="F5" Click="ReloadPage" />
                 <MenuItem Header="New browser tab" InputGestureText="Ctrl+T" Click="NewBrowserTab" />

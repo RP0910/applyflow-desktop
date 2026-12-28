@@ -13,9 +13,9 @@ internal static class Questions
         ["authorized to work", "legally authorized", "eligible to work", "right to work", "work authorization", "legally eligible", "legally permitted"],
         ["united states", "u.s.", "u.s.a.", "usa", "us"],
         ["relocate", "relocation", "willing to move", "open to relocation"],
-        ["on-site", "onsite", "in office", "in-office", "work on site"],
-        ["salary expectations", "expected salary", "desired salary", "desired compensation", "compensation expectations", "pay expectation", "desired pay"],
-        ["start date", "available to start", "earliest start", "when can you start", "notice period"],
+        ["on-site", "onsite", "in office", "in-office", "work on site", "three days per week", "us office three days"],
+        ["salary expectations", "expected salary", "desired salary", "desired compensation", "compensation expectations", "pay expectation", "desired pay", "base salary expectation", "base salary"],
+        ["start date", "available to start", "earliest start", "when can you start", "when can you start a new role", "notice period"],
         ["years of experience", "years experience", "how many years", "yrs of experience", "years of professional experience"],
         ["previously employed", "former employee", "worked for this company", "previously worked", "ever been employed"],
         ["security clearance", "clearance level", "active clearance"],
@@ -24,6 +24,7 @@ internal static class Questions
         ["disability", "disability status", "reasonable accommodation"],
         ["gender", "gender identity", "sex"],
         ["race", "ethnicity", "racial ethnic", "racial/ethnic"],
+        ["sexual orientation", "sexual orientation identity"],
         ["how did you", "where did you", "how do you"],
         ["referred by", "referral name", "who referred"],
     ];
@@ -52,7 +53,8 @@ internal static class Questions
     private static readonly Regex YesNo = new(@"^(yes|no|y|n|prefer not to say)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex AsksForText = new(@"describe|explain|tell us about|walk us through", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex Numeric = new(@"^-?[0-9]+(\.[0-9]+)?$", RegexOptions.Compiled);
-    private static readonly Regex HearAboutUs = new(@"\b(?:hear|learn|find(?:\s+out)?|know)\s+about\s+us\b|\bcome\s+across\s+us\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex HearAboutUs = new(@"\b(?:hear|learn|find(?:\s+out)?|know)\s+about\s+(?:us|this(?:\s+job|\s+role|\s+position|\s+opportunity|\s+opening)?|the(?:\s+job|\s+role|\s+position|\s+opportunity)?|[a-z0-9][a-z0-9.&'-]{1,40})\b|\bcome\s+across\s+us\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex SexualOrientation = new(@"\bsexual orientation\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private sealed record Parsed(string Canonical, List<string> Words, HashSet<string> WordSet, HashSet<string> Tokens);
 
@@ -101,7 +103,7 @@ internal static class Questions
                 best = Math.Max(best, 0.78);
                 continue;
             }
-            if (words.All(w => field.Canonical.Contains(w, StringComparison.Ordinal) || field.WordSet.Contains(w))) return 1;
+            if (words.All(field.WordSet.Contains)) return 1;
             var overlap = field.Words.Count > 0 ? (double)words.Count(field.WordSet.Contains) / Math.Max(words.Count, field.Words.Count) : 0;
             best = Math.Max(best, Math.Max(overlap, QuestionSimilarity(pattern, text)));
         }
@@ -140,6 +142,7 @@ internal static class Questions
     private static string BuildCanonical(string text)
     {
         var s = " " + Normalize(text) + " ";
+        if (SexualOrientation.IsMatch(s)) return "sexual orientation";
         s = HearAboutUs.Replace(s, " hear about this job ");
         foreach (var (phrase, replacement) in Synonyms) s = phrase.Replace(s, replacement);
         return Spaces.Replace(s, " ").Trim();

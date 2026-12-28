@@ -12,8 +12,10 @@ using ApplyFlow.Desktop.Data;
 
 namespace ApplyFlow.Desktop.Host;
 
-internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, ClaudeChat claude, DeepSeekChat deepseek, GptPool gptPool, AutoApply.Runner autoApply, CvPrompt cvPrompt)
+internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Service mind, Sync.Service sync, JobsBrowser browser, GptHub gpts, GptPool gptPool, AutoApply.Runner autoApply, CvPrompt cvPrompt)
 {
+    private ClaudeChat claude => gpts.PrimaryClaude;
+    private DeepSeekChat deepseek => gpts.PrimaryDeepSeek;
     private const string Openable = @"\.(pdf|docx?|txt|md|json|csv)$";
     private const string FallbackSyncError = "ApplyMind could not store that answer. Your Screening Q&A answer was saved.";
     private readonly HashSet<string> _pickedFolders = new(StringComparer.OrdinalIgnoreCase);
@@ -59,12 +61,17 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "applymind.status": return await Task.Run(mind.Status);
             case "applymind.proposals": return await Task.Run(mind.Proposals);
             case "applymind.exact": return await Task.Run(() => mind.Exact(O(0)));
+            case "applymind.findAndTrain": return await Task.Run(() => mind.FindAndTrain(O(0)["fields"] as JsonArray ?? [], O(0)["context"] as JsonObject));
+            case "applymind.findResumeReady": return await Task.Run(mind.FindAndTrainResumeReady);
             case "applymind.accept": return await Task.Run(() => mind.AcceptFills(L(0)));
             case "applymind.reviews": return await Task.Run(mind.Reviews);
             case "applymind.resolve": await Task.Run(() => mind.Resolve(O(0)["id"].AsString() ?? "", O(0)["action"].AsString() ?? "", O(0)["answer"].AsString())); return null;
             case "applymind.blocked": return await Task.Run(mind.Blocked);
             case "applymind.fillContext": return await Task.Run(mind.FillContext);
             case "applymind.learnPage": return await Task.Run(() => mind.LearnPage(O(0)["items"] as JsonArray ?? [], O(0)["learnDemographics"].AsBool() == true));
+            case "applymind.learnSuccessful": return await Task.Run(() => mind.LearnSuccessfulApplication(O(0)["fields"] as JsonArray ?? O(0)["items"] as JsonArray ?? []));
+            case "applymind.learnResumeReady": return await Task.Run(mind.LearnFromResumeReadyApplications);
+            case "applymind.train": return await Task.Run(mind.TrainNow);
             case "applymind.decideFact": await Task.Run(() => mind.DecideFact(O(0))); return null;
             case "applymind.approveWordings": await Task.Run(() => mind.ApproveWordings(L(0))); return null;
             case "applymind.undoLearn": await Task.Run(() => mind.UndoLearn(L(0))); return null;
@@ -74,7 +81,13 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "siteCredentials.save": return DecryptCredential(Db.SaveSiteCredential(EncryptCredential(O(0))));
             case "siteCredentials.delete": Db.DeleteSiteCredential(S(0)); return null;
             case "sessions.get": return Db.GetSession(S(0));
-            case "sessions.save": return Db.SaveSession(O(0));
+            case "sessions.save":
+            {
+                var saved = Db.SaveSession(O(0));
+                var jobKey = O(0)["jobKey"].AsString() ?? "";
+                if (jobKey.Length > 0) _ = Task.Run(() => mind.LearnFromResumeReadyJob(jobKey));
+                return saved;
+            }
             case "sessions.latest": return Db.LatestSession(A(0).AsNumber() ?? 0);
             case "sessions.delete": Db.DeleteSession(S(0)); return null;
             case "companyResearch.get": return Db.GetCompanyResearch(S(0));
@@ -86,6 +99,12 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             {
                 var saved = Db.SaveApplication(O(0));
                 autoApply.NoteApplication(O(0));
+                var stage = O(0)["stage"].AsString() ?? "";
+                var jobKey = O(0)["jobKey"].AsString() ?? "";
+                if (stage is "Resume Ready" or "Ready to Apply" && jobKey.Length > 0)
+                    _ = Task.Run(() => mind.LearnFromResumeReadyJob(jobKey));
+                else if (!string.IsNullOrWhiteSpace(O(0)["submittedAt"].AsString()))
+                    _ = Task.Run(mind.TrainNow);
                 return saved;
             }
             case "applications.delete": Db.DeleteApplication(S(0)); return null;
@@ -177,6 +196,8 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "gptPool.save": return gptPool.Save(O(0));
             case "gptPool.open": gptPool.Open(S(0)); return null;
             case "gptPool.signOut": await gptPool.SignOutAsync(S(0)); return gptPool.Snapshot();
+            case "gptPool.addAccount": return gpts.AddAccount(S(0));
+            case "gptPool.removeAccount": return await gpts.RemoveAccountAsync(S(0));
             case "gptPool.complete": return await FinishChat(WithCvPrompt(O(0)), gptPool.CompleteAsync);
 
             case "cvPrompt.status": return cvPrompt.Snapshot();
@@ -193,6 +214,7 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
 
             case "autoApply.status": return autoApply.Status();
             case "autoApply.start": autoApply.Start(); return autoApply.Status();
+            case "autoApply.startResumeReady": return autoApply.StartResumeReady();
             case "autoApply.stop": autoApply.Stop(); return autoApply.Status();
             case "autoApply.paused": return autoApply.PausedJobs();
             case "autoApply.jobs": return autoApply.Jobs();

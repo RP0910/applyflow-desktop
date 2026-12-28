@@ -12,7 +12,7 @@ internal enum ProfileSync
     Preserve,
 }
 
-internal sealed class Service(Func<Store> store, string keyFile)
+internal sealed partial class Service(Func<Store> store, string keyFile)
 {
     private const string UserEntered = """{"kind":"user_entered","sourceAnswerId":null,"catalogId":null,"factId":null}""";
     private const string Autofill = """{"kind":"autofill","sourceAnswerId":null,"catalogId":null,"factId":null}""";
@@ -38,7 +38,10 @@ internal sealed class Service(Func<Store> store, string keyFile)
         lock (_gate)
         {
             SeedCatalogWordings();
+            SeedScrapedForms();
+            CloseStaleReviews();
             var model = ActiveModel();
+            var scraped = FormScrape.Load();
             return new
             {
                 records = Count("SELECT COUNT(*) FROM applymind_records WHERE deleted_at IS NULL"),
@@ -50,6 +53,9 @@ internal sealed class Service(Func<Store> store, string keyFile)
                 tierAUnlocked = model?["tierAUnlocked"].AsBool() ?? false,
                 trainedRecords = model?["records"].AsInt() ?? 0,
                 backupAt = Db.MetaGet("applymind.backupAt"),
+                scrapedFields = scraped.Count,
+                scrapedSources = scraped.Select(f => f.Source).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                scrapedControls = scraped.GroupBy(f => f.Control).ToDictionary(g => g.Key, g => g.Count()),
             };
         }
     }
@@ -78,31 +84,100 @@ internal sealed class Service(Func<Store> store, string keyFile)
         lock (_gate)
         {
             SeedCatalogWordings();
-            var normalized = Questions.Canonicalize(query["question"].AsString() ?? "").Trim();
-            if (normalized.Length == 0 || BlockedQuestions().Contains(normalized)) return null;
-            var key = Dek();
-            var live = query["context"] as JsonObject;
-            var answers = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var status in new[] { "verified", "accepted" })
+            SeedScrapedForms();
+            RefreshNormalizedQuestions();
+            CloseStaleReviews();
+            query["context"] = ContextFromQuery(query);
+            AttachScrapedOptions(query);
+            var found = FitFoundAnswer(query, FindUnlocked(query));
+            if (!string.IsNullOrWhiteSpace(found)) return found;
+            return FitFoundAnswer(query, MatchUnlocked(query));
+        }
+    }
+
+    public bool IsFitAnswer(JsonObject query, string? answer)
+    {
+        lock (_gate)
+        {
+            if (query["context"] is null) query["context"] = ContextFromQuery(query);
+            AttachScrapedOptions(query);
+            return !string.IsNullOrWhiteSpace(FitFoundAnswer(query, answer));
+        }
+    }
+
+    public object TrainNow()
+    {
+        lock (_gate)
+        {
+            var trained = TrainIfNeeded(true);
+            return new { trained = trained.Ran, version = trained.Model?["version"].AsString(), records = trained.Model?["records"].AsInt() ?? 0 };
+        }
+    }
+
+    public object LearnSuccessfulApplication(JsonArray fields)
+    {
+        lock (_gate)
+        {
+            SeedCatalogWordings();
+            SeedScrapedForms();
+            var settings = Db.KvGetNode(Paths.SettingsKey) as JsonObject;
+            var learnDemographics = settings?["learnDemographics"].AsBool() != false;
+            var items = new JsonArray();
+            foreach (var node in fields)
             {
-                answers.Clear();
-                foreach (var r in Db.Query("SELECT normalized_question, answer_blob, context_json FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type != 'long_form'", ("$s", status)))
+                if (node is not JsonObject field) continue;
+                var question = (field["label"].AsString() ?? field["question"].AsString() ?? "").Trim();
+                var answer = (field["currentValue"].AsString() ?? field["answer"].AsString() ?? "").Trim();
+                var control = ControlOf(field["control"].AsString());
+                var sensitive = field["sensitive"].AsString() ?? "";
+                if (question.Length == 0 || answer.Length == 0 || IsBlankValue(answer)) continue;
+                if (control == "file" || sensitive == "legal_consent" || FormScrape.IsLegal(question, Strings(field["options"]))) continue;
+                if (SkipLearnLabel(question)) continue;
+                var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question);
+                var factKey = field["factKey"].AsString() ?? (catalog is null ? null : Plan.FactKeyForCatalog(catalog.Id));
+                var demographic = sensitive is "demographic" or "gender" or "race" or "sexual_orientation"
+                    || factKey is "eeo.gender" or "eeo.race_ethnicity" or "eeo.pronouns" or "eeo.sexual_orientation";
+                if (demographic && !learnDemographics) continue;
+                var item = new JsonObject
                 {
-                    if (Text(r, "normalized_question").Trim() != normalized) continue;
-                    var context = ContextOf(r["context_json"]);
-                    if (!Questions.ContextsCompatible(context["scope"].AsString() ?? "general", context["platform"].AsString(), context["jobTitle"].AsString(),
-                            live?["scope"].AsString(), live?["platform"].AsString(), live?["jobTitle"].AsString())) continue;
-                    var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
-                    if (answer.Length > 0) answers.Add(answer);
-                }
-                if (answers.Count == 1)
-                {
-                    var mapped = Questions.UnambiguousControlValue(query["control"].AsString() ?? "text", Strings(query["options"]), answers.First());
-                    if (!string.IsNullOrEmpty(mapped)) return mapped;
-                }
-                if (answers.Count > 1) return null;
+                    ["kind"] = "verified",
+                    ["question"] = question,
+                    ["answer"] = answer,
+                    ["control"] = control,
+                    ["category"] = catalog?.Id ?? (sensitive.Length > 0 ? sensitive : "general"),
+                    ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
+                    ["longForm"] = control == "textarea" || answer.Length > 280,
+                    ["factKey"] = factKey,
+                };
+                items.Add(item);
             }
-            return null;
+            if (items.Count == 0) return new { learned = 0, trained = false };
+            var learned = LearnSuccessfulUnlocked(items);
+            var trained = TrainIfNeeded(true);
+            return new { learned, trained = trained.Ran, version = trained.Model?["version"].AsString() };
+        }
+    }
+
+    public object LearnFromResumeReadyApplications()
+    {
+        lock (_gate)
+        {
+            SeedCatalogWordings();
+            SeedScrapedForms();
+            var items = CollectResumeReadyAnswers(null);
+            return TrainResumeReadyAnswers(items.Items, items.Applications);
+        }
+    }
+
+    public object LearnFromResumeReadyJob(string jobKey)
+    {
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(jobKey)) return new { learned = 0, trained = false, applications = 0 };
+            SeedCatalogWordings();
+            SeedScrapedForms();
+            var items = CollectResumeReadyAnswers(jobKey);
+            return TrainResumeReadyAnswers(items.Items, items.Applications);
         }
     }
 
@@ -139,7 +214,11 @@ internal sealed class Service(Func<Store> store, string keyFile)
 
     public List<string> Blocked()
     {
-        lock (_gate) return BlockedQuestions().ToList();
+        lock (_gate)
+        {
+            CloseStaleReviews();
+            return BlockedQuestions().ToList();
+        }
     }
 
     private HashSet<string> BlockedQuestions()
@@ -147,6 +226,7 @@ internal sealed class Service(Func<Store> store, string keyFile)
         var found = Db.Query("SELECT normalized_question FROM applymind_reviews WHERE status = 'open'").Select(r => Text(r, "normalized_question").Trim()).ToHashSet();
         foreach (var r in Db.Query("SELECT normalized_question, provenance_json FROM applymind_records WHERE deleted_at IS NULL"))
             if (IsHeld(r["provenance_json"])) found.Add(Text(r, "normalized_question").Trim());
+        found.RemoveWhere(question => IsProfileContactQuestion(question));
         return found;
     }
 
@@ -155,6 +235,7 @@ internal sealed class Service(Func<Store> store, string keyFile)
         lock (_gate)
         {
             SeedCatalogWordings();
+            SeedScrapedForms();
             var key = Dek();
             var wordings = Db.Query("SELECT fact_key, normalized_question FROM applymind_fact_wordings").ToLookup(r => Text(r, "fact_key"), r => Text(r, "normalized_question"));
             var choices = Db.Query("SELECT fact_key, options_key, choice FROM applymind_fact_choices").ToLookup(r => Text(r, "fact_key"));
@@ -197,6 +278,15 @@ internal sealed class Service(Func<Store> store, string keyFile)
                 var answer = (item["answer"].AsString() ?? "").Trim();
                 var normalized = Questions.Canonicalize(question);
                 if (question.Length == 0 || answer.Length == 0 || normalized.Trim().Length == 0) continue;
+                var fitQuery = new JsonObject
+                {
+                    ["question"] = question,
+                    ["control"] = item["control"]?.DeepClone(),
+                    ["options"] = item["options"]?.DeepClone() ?? new JsonArray(),
+                    ["jobKey"] = item["jobKey"]?.DeepClone(),
+                };
+                fitQuery["context"] = ContextFromQuery(fitQuery);
+                if (FitFoundAnswer(fitQuery, answer) is null) continue;
                 if (Db.Scalar("SELECT id FROM applymind_records WHERE deleted_at IS NULL AND status = 'verified' AND normalized_question = $n", ("$n", normalized)) != null) continue;
                 var id = "ac_" + Sha(normalized)[..24];
                 var blob = Crypto.SealJson(key, answer);
@@ -235,6 +325,7 @@ internal sealed class Service(Func<Store> store, string keyFile)
         lock (_gate)
         {
             SeedCatalogWordings();
+            SeedScrapedForms();
             var now = JsonUtil.Now();
             var all = items.OfType<JsonObject>().ToList();
             bool IsAccepted(JsonObject i) => i["kind"].AsString() == "accepted";
@@ -250,11 +341,12 @@ internal sealed class Service(Func<Store> store, string keyFile)
                 var question = item["question"].AsString() ?? "";
                 var answer = item["answer"].AsString() ?? "";
                 var factKey = item["factKey"].AsString();
-                var demographic = factKey != null && new[] { "eeo.gender", "eeo.race", "eeo.pronouns" }.Any(p => factKey.StartsWith(p, StringComparison.Ordinal));
+                var demographic = factKey != null && new[] { "eeo.gender", "eeo.race", "eeo.pronouns", "eeo.sexual_orientation" }.Any(p => factKey.StartsWith(p, StringComparison.Ordinal));
                 if (demographic && !learnDemographics) continue;
                 if (IsLong(item))
                 {
-                    longFormIds.Add(LearnLongForm(item, question, answer, now, IsAccepted(item) ? "accepted" : "verified"));
+                    LearnLongForm(item, question, answer, now, IsAccepted(item) ? "accepted" : "verified");
+                    longFormIds.Add("kr_long_" + Sha($"{Questions.Canonicalize(question).Trim()}|{item["company"].AsString()}|{item["jobTitle"].AsString()}")[..24]);
                     changed |= !IsAccepted(item);
                     continue;
                 }
@@ -279,21 +371,347 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }
     }
 
+    private string? MatchUnlocked(JsonObject query)
+    {
+        var question = query["question"].AsString() ?? "";
+        var normalized = Questions.Canonicalize(question).Trim();
+        if (normalized.Length == 0 || BlockedQuestions().Contains(normalized)) return null;
+        if (FormScrape.IsLegal(question, Strings(query["options"]))) return null;
+        var key = Dek();
+        var live = query["context"] as JsonObject;
+        var control = query["control"].AsString() ?? "text";
+        var options = Strings(query["options"]);
+        var answers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var status in new[] { "verified", "accepted" })
+        {
+            answers.Clear();
+            foreach (var r in Db.Query("SELECT normalized_question, original_question, answer_blob, context_json FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type != 'long_form'", ("$s", status)))
+            {
+                var stored = Text(r, "normalized_question").Trim();
+                var fromOriginal = Questions.Canonicalize(Text(r, "original_question")).Trim();
+                if (stored != normalized && fromOriginal != normalized) continue;
+                var context = ContextOf(r["context_json"]);
+                if (!Questions.ContextsCompatible(context["scope"].AsString() ?? "general", context["platform"].AsString(), context["jobTitle"].AsString(),
+                        live?["scope"].AsString(), live?["platform"].AsString(), live?["jobTitle"].AsString())) continue;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) continue;
+                if (answer.Length > 0) answers.Add(answer);
+            }
+            if (answers.Count == 1)
+            {
+                var mapped = Questions.UnambiguousControlValue(control, options, answers.First());
+                if (!string.IsNullOrEmpty(mapped)) return mapped;
+            }
+            if (answers.Count > 1) return null;
+        }
+
+        var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question);
+        if (catalog != null && !(AsksForWorkAuthStatus(question) && catalog.Id is "work_auth_us" or "sponsorship"))
+        {
+            var saved = FindSavedAnswer(catalog.Prompt) ?? FindSavedAnswerExact(catalog.Prompt, key);
+            if (string.IsNullOrWhiteSpace(saved))
+            {
+                var factKey = Plan.FactKeyForCatalog(catalog.Id);
+                if (factKey is { Length: > 0 })
+                {
+                    var blob = Db.Scalar("SELECT value_blob FROM applymind_facts WHERE fact_key = $k", ("$k", factKey))?.ToString();
+                    if (!string.IsNullOrEmpty(blob)) saved = Crypto.OpenText(key, blob).Trim();
+                }
+            }
+            var mappedCatalog = string.IsNullOrWhiteSpace(saved) ? null : Questions.UnambiguousControlValue(control, options, saved);
+            if (!string.IsNullOrEmpty(mappedCatalog)) return mappedCatalog;
+        }
+
+        var longForm = LongFormAnswer(question, live, key);
+        if (!string.IsNullOrWhiteSpace(longForm)) return longForm;
+        if (AsksForWorkAuthStatus(question)) return null;
+        return SimilarAnswer(question, control, options, live, key);
+    }
+
+    private string? LongFormAnswer(string question, JsonObject? live, byte[] key)
+    {
+        string? best = null;
+        var bestScore = 0d;
+        foreach (var status in new[] { "verified", "accepted" })
+        {
+            foreach (var r in Db.Query("SELECT original_question, answer_blob, context_json FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type = 'long_form'", ("$s", status)))
+            {
+                var original = Text(r, "original_question");
+                var similarity = Questions.QuestionSimilarity(question, original);
+                if (similarity < 0.78 && Questions.Canonicalize(question).Trim() != Questions.Canonicalize(original).Trim()) continue;
+                var context = ContextOf(r["context_json"]);
+                if (!Questions.ContextsCompatible(context["scope"].AsString() ?? "general", context["platform"].AsString(), context["jobTitle"].AsString(),
+                        live?["scope"].AsString(), live?["platform"].AsString(), live?["jobTitle"].AsString())) continue;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (answer.Length == 0) continue;
+                if (best is null || similarity > bestScore)
+                {
+                    best = answer;
+                    bestScore = similarity;
+                }
+            }
+            if (best != null) break;
+        }
+        return best;
+    }
+
+    internal static bool AsksForWorkAuthStatus(string question)
+    {
+        var text = question.ToLowerInvariant();
+        if (text.Contains("authorization status") || text.Contains("work authorization status")) return true;
+        return text.Contains("citizen") && (text.Contains("permanent resident") || text.Contains("h1b") || text.Contains("h-1b") || text.Contains("opt"));
+    }
+
+    private string? SimilarAnswer(string question, string control, string[] options, JsonObject? live, byte[] key)
+    {
+        var model = ActiveModel();
+        var query = new TrainingRecord("query", "query", Catalog.MatchLoose(question)?.Id ?? "general",
+            Questions.QuestionTypeOf("general", control, "", options, question), Questions.Canonicalize(question), question);
+        string? bestAnswer = null;
+        var bestScore = 0d;
+        string? secondAnswer = null;
+        var secondScore = 0d;
+        foreach (var status in new[] { "verified", "accepted" })
+        {
+            foreach (var r in Db.Query("SELECT id, pattern_id, category, question_type, normalized_question, original_question, answer_blob, context_json FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type != 'long_form'", ("$s", status)))
+            {
+                var original = Text(r, "original_question");
+                if (!CompatibleQuestions(question, original)) continue;
+                var context = ContextOf(r["context_json"]);
+                if (!Questions.ContextsCompatible(context["scope"].AsString() ?? "general", context["platform"].AsString(), context["jobTitle"].AsString(),
+                        live?["scope"].AsString(), live?["platform"].AsString(), live?["jobTitle"].AsString())) continue;
+                var candidate = new TrainingRecord(Text(r, "id"), Text(r, "pattern_id"), Text(r, "category"), Text(r, "question_type"), Text(r, "normalized_question"), original);
+                var similarity = Questions.QuestionSimilarity(question, original);
+                if (similarity < 0.72) continue;
+                var rank = Train.ScorePair(model, query, candidate);
+                var score = similarity * 0.7 + rank * 0.3;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (answer.Length == 0) continue;
+                if (bestAnswer is null || score > bestScore)
+                {
+                    if (bestAnswer != null && !string.Equals(bestAnswer, answer, StringComparison.OrdinalIgnoreCase))
+                    {
+                        secondAnswer = bestAnswer;
+                        secondScore = bestScore;
+                    }
+                    bestAnswer = answer;
+                    bestScore = score;
+                }
+                else if (!string.Equals(bestAnswer, answer, StringComparison.OrdinalIgnoreCase) && score > secondScore)
+                {
+                    secondAnswer = answer;
+                    secondScore = score;
+                }
+            }
+            if (bestAnswer != null) break;
+        }
+        if (bestAnswer is null) return null;
+        if (secondAnswer != null && bestScore - secondScore < 0.06) return null;
+        return Questions.UnambiguousControlValue(control, options, bestAnswer);
+    }
+
+    private static bool CompatibleQuestions(string query, string candidate)
+    {
+        var queryWords = Questions.QuestionWords(query).ToHashSet(StringComparer.Ordinal);
+        var candidateWords = Questions.QuestionWords(candidate).ToHashSet(StringComparer.Ordinal);
+        if (queryWords.Count == 0 || candidateWords.Count == 0) return false;
+        var extra = queryWords.Count(w => !candidateWords.Contains(w));
+        var similarity = Questions.QuestionSimilarity(query, candidate);
+        if (extra >= 2 && similarity < 0.9) return false;
+        return similarity >= 0.72 || extra == 0;
+    }
+
+    private (JsonArray Items, int Applications) CollectResumeReadyAnswers(string? jobKey)
+    {
+        var settings = Db.KvGetNode(Paths.SettingsKey) as JsonObject;
+        var learnDemographics = settings?["learnDemographics"].AsBool() != false;
+        var items = new JsonArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var applications = 0;
+        var sql = string.IsNullOrWhiteSpace(jobKey)
+            ? "SELECT job_key, stage FROM applications WHERE stage IN ('Resume Ready', 'Ready to Apply')"
+            : "SELECT job_key, stage FROM applications WHERE job_key = $k AND stage IN ('Resume Ready', 'Ready to Apply')";
+        var rows = string.IsNullOrWhiteSpace(jobKey)
+            ? Db.Query(sql)
+            : Db.Query(sql, ("$k", jobKey));
+        foreach (var row in rows)
+        {
+            var key = Text(row, "job_key");
+            var session = Db.GetSessionObject(key);
+            if (session?["fieldProposals"] is not JsonArray proposals || proposals.Count == 0) continue;
+            var added = 0;
+            foreach (var node in proposals)
+            {
+                if (node is not JsonObject field) continue;
+                var status = field["status"].AsString() ?? "";
+                var answer = (field["proposedValue"].AsString() ?? field["currentValue"].AsString() ?? "").Trim();
+                if (status is not ("filled" or "user-completed" or "skipped")) continue;
+                var question = (field["label"].AsString() ?? "").Trim();
+                var control = ControlOf(field["control"].AsString());
+                var sensitive = field["sensitive"].AsString() ?? "";
+                if (question.Length == 0 || answer.Length == 0 || IsBlankValue(answer)) continue;
+                if (control == "file" || sensitive == "legal_consent" || FormScrape.IsLegal(question, Strings(field["options"]))) continue;
+                if (SkipLearnLabel(question)) continue;
+                if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) continue;
+                var fitQuery = new JsonObject
+                {
+                    ["question"] = question,
+                    ["control"] = control,
+                    ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
+                    ["sensitive"] = sensitive,
+                    ["jobKey"] = key,
+                };
+                fitQuery["context"] = ContextFromQuery(fitQuery);
+                if (FitFoundAnswer(fitQuery, answer) is null) continue;
+                var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question);
+                var factKey = catalog is null ? null : Plan.FactKeyForCatalog(catalog.Id);
+                var demographic = sensitive is "demographic" or "gender" or "race" or "sexual_orientation"
+                    || factKey is "eeo.gender" or "eeo.race_ethnicity" or "eeo.pronouns" or "eeo.sexual_orientation";
+                if (demographic && !learnDemographics) continue;
+                var stamp = Questions.Canonicalize(question).Trim() + "\n" + answer;
+                if (!seen.Add(stamp)) continue;
+                items.Add(new JsonObject
+                {
+                    ["question"] = question,
+                    ["answer"] = answer,
+                    ["control"] = control,
+                    ["category"] = catalog?.Id ?? (sensitive.Length > 0 ? sensitive : "general"),
+                    ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
+                });
+                added++;
+            }
+            if (added > 0) applications++;
+        }
+        return (items, applications);
+    }
+
+    private object TrainResumeReadyAnswers(JsonArray items, int applications)
+    {
+        if (items.Count == 0) return new { applications, learned = 0, trained = false };
+        var learned = AcceptFills(items.OfType<JsonObject>(), JsonUtil.Now());
+        var trained = TrainIfNeeded(true);
+        return new
+        {
+            applications,
+            learned,
+            trained = trained.Ran,
+            version = trained.Model?["version"].AsString(),
+            records = trained.Model?["records"].AsInt() ?? 0,
+        };
+    }
+
+    private int LearnSuccessfulUnlocked(JsonArray items)
+    {
+        var now = JsonUtil.Now();
+        var key = Dek();
+        var n = 0;
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            var question = (item["question"].AsString() ?? "").Trim();
+            var answer = (item["answer"].AsString() ?? "").Trim();
+            var normalized = Questions.Canonicalize(question).Trim();
+            if (question.Length == 0 || answer.Length == 0 || normalized.Length == 0) continue;
+            if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) continue;
+            var fitQuery = new JsonObject
+            {
+                ["question"] = question,
+                ["control"] = item["control"]?.DeepClone(),
+                ["options"] = item["options"]?.DeepClone() ?? new JsonArray(),
+                ["jobKey"] = item["jobKey"]?.DeepClone(),
+            };
+            fitQuery["context"] = ContextFromQuery(fitQuery);
+            if (FitFoundAnswer(fitQuery, answer) is null) continue;
+            if (item["longForm"].AsBool() == true)
+            {
+                if (LearnLongForm(item, question, answer, now, "verified")) n++;
+                continue;
+            }
+            RememberFactFill(item, question, answer);
+            ReleaseQuestion(question, answer, now);
+            var idHint = "ok_" + Sha(normalized)[..24];
+            var existing = Db.Query("SELECT id, answer_blob, status, deleted_at FROM applymind_records WHERE id = $id OR (deleted_at IS NULL AND normalized_question = $n) ORDER BY CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END, CASE status WHEN 'verified' THEN 0 ELSE 1 END", ("$id", idHint), ("$n", normalized)).FirstOrDefault();
+            var blob = Crypto.SealJson(key, answer);
+            var category = CategoryOf(item);
+            var options = Strings(item["options"]);
+            var control = ControlOf(item["control"].AsString());
+            var type = Questions.QuestionTypeOf(category, control, answer, options, question);
+            if (existing is null)
+            {
+                var id = idHint;
+                UpsertPattern(id, category, normalized, now);
+                InsertRecord(new RecordRow(id, null, id, question, normalized, category, type, JsonUtil.Stringify(options), "verified", UserEntered, GeneralContext, null, now, null, blob, control), now);
+                AddHistory(id, now, "verified", "verified", blob);
+                n++;
+            }
+            else
+            {
+                var id = Text(existing, "id");
+                var previous = Crypto.OpenJson<string>(key, Text(existing, "answer_blob")).Trim();
+                var same = existing["deleted_at"] is null
+                    && Text(existing, "status") == "verified"
+                    && string.Equals(previous, answer, StringComparison.Ordinal);
+                if (same) continue;
+                Db.Exec(@"UPDATE applymind_records SET original_question = $q, category = $c, question_type = $qt, control = $ctl, options_json = $o,
+                    status = 'verified', provenance_json = $p, answer_blob = $b, confirmed_at = $t, updated_at = $t, deleted_at = NULL WHERE id = $id",
+                    ("$q", question), ("$c", category), ("$qt", type), ("$ctl", control), ("$o", JsonUtil.Stringify(options)), ("$p", UserEntered), ("$b", blob), ("$t", now), ("$id", id));
+                if (!string.Equals(previous, answer, StringComparison.Ordinal) || Text(existing, "status") != "verified")
+                    AddHistory(id, now, "verified", "verified", blob);
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static bool SkipLearnLabel(string question)
+    {
+        var text = question.Trim();
+        return text.Equals("Resume/CV", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("Cover Letter", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("Pick date...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("Start typing...", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsBlankValue(string value)
+    {
+        var text = value.Trim();
+        return text.Length == 0
+            || text.Equals("select", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("select one", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("choose one", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("start typing...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase);
+    }
+
     private bool ReleaseQuestion(string question, string answer, string now)
     {
         var normalized = Questions.Canonicalize(question).Trim();
         var review = Db.Query("SELECT id, record_id FROM applymind_reviews WHERE status = 'open' AND normalized_question = $n", ("$n", normalized)).FirstOrDefault();
         var recordId = review?["record_id"]?.ToString();
-        var row = string.IsNullOrEmpty(recordId)
-            ? Db.Query("SELECT id, provenance_json FROM applymind_records WHERE deleted_at IS NULL AND normalized_question = $n", ("$n", normalized)).FirstOrDefault()
-            : Db.Query("SELECT id, provenance_json FROM applymind_records WHERE id = $id", ("$id", recordId)).FirstOrDefault();
-        if (row is null || (review is null && !IsHeld(row["provenance_json"]))) return false;
+        var row = LiveRecord(recordId, normalized);
+        if (row is null)
+        {
+            if (review is null) return false;
+            CloseReview(Text(review, "id"), now);
+            return true;
+        }
+        if (review is null && !IsHeld(row["provenance_json"])) return false;
         SetVerified(Text(row, "id"), UserEntered, answer, "corrected", now);
         if (review != null) CloseReview(Text(review, "id"), now);
+        CloseReviewsForQuestion(normalized, now);
         return true;
     }
 
-    private string LearnLongForm(JsonObject item, string question, string answer, string now, string status)
+    private Dictionary<string, object?>? LiveRecord(string? recordId, string normalized)
+    {
+        if (!string.IsNullOrEmpty(recordId))
+        {
+            var byId = Db.Query("SELECT id, provenance_json, deleted_at FROM applymind_records WHERE id = $id", ("$id", recordId)).FirstOrDefault();
+            if (byId != null && byId["deleted_at"] is null) return byId;
+        }
+        return Db.Query("SELECT id, provenance_json, deleted_at FROM applymind_records WHERE deleted_at IS NULL AND normalized_question = $n ORDER BY CASE status WHEN 'verified' THEN 0 ELSE 1 END", ("$n", normalized)).FirstOrDefault();
+    }
+
+    private bool LearnLongForm(JsonObject item, string question, string answer, string now, string status)
     {
         var key = Dek();
         var normalized = Questions.Canonicalize(question).Trim();
@@ -303,20 +721,23 @@ internal sealed class Service(Func<Store> store, string keyFile)
         var id = "kr_long_" + Sha($"{normalized}|{company}|{jobTitle}")[..24];
         var category = CategoryOf(item);
         var blob = Crypto.SealJson(key, answer);
-        var existing = Db.Query("SELECT answer_blob FROM applymind_records WHERE id = $id", ("$id", id)).FirstOrDefault();
+        var existing = Db.Query("SELECT answer_blob, deleted_at, status FROM applymind_records WHERE id = $id", ("$id", id)).FirstOrDefault();
         UpsertPattern(id, category, normalized, now);
         if (existing is null)
         {
             InsertRecord(new RecordRow(id, null, id, question, normalized, category, "long_form", JsonUtil.Stringify(Strings(item["options"])), status,
                 status == "accepted" ? Autofill : UserEntered, JobContext(platform, jobTitle, company), platform, now, null, blob, ControlOf(item["control"].AsString() ?? "textarea")), now);
             AddHistory(id, now, status == "accepted" ? "accepted" : "created", status, blob);
-            return id;
+            return true;
         }
+        var previous = Crypto.OpenJson<string>(key, Text(existing, "answer_blob")).Trim();
+        if (existing["deleted_at"] is null && Text(existing, "status") == status && previous == answer.Trim())
+            return false;
         Db.Exec("UPDATE applymind_records SET confirmed_at = $t, updated_at = $t, answer_blob = $b, deleted_at = NULL, status = $s WHERE id = $id",
             ("$t", now), ("$b", blob), ("$s", status), ("$id", id));
-        if (Crypto.OpenJson<string>(key, Text(existing, "answer_blob")).Trim() != answer.Trim())
+        if (previous != answer.Trim())
             AddHistory(id, now, status == "accepted" ? "accepted" : "corrected", status, blob);
-        return id;
+        return true;
     }
 
     public void UndoLearn(JsonArray ids)
@@ -364,8 +785,177 @@ internal sealed class Service(Func<Store> store, string keyFile)
         }
     }
 
+    private void RefreshNormalizedQuestions()
+    {
+        foreach (var r in Db.Query("SELECT id, original_question, normalized_question FROM applymind_records WHERE deleted_at IS NULL"))
+        {
+            var live = Questions.Canonicalize(Text(r, "original_question")).Trim();
+            if (live.Length == 0 || live == Text(r, "normalized_question").Trim()) continue;
+            Db.Exec("UPDATE applymind_records SET normalized_question = $n WHERE id = $id", ("$n", live), ("$id", Text(r, "id")));
+        }
+    }
+
+    private bool SeedScrapedForms()
+    {
+        var stamp = FormScrape.Fingerprint();
+        if (stamp.Length == 0) return false;
+        if (Db.MetaGet("applymind.scrapedFixtures") == stamp && Db.MetaGet("applymind.scrapedSeed") == "3") return false;
+        var fields = FormScrape.Load()
+            .GroupBy(f => Questions.Canonicalize(f.Question).Trim(), StringComparer.Ordinal)
+            .Select(g => g.OrderByDescending(f => f.Options.Length).ThenByDescending(f => f.Legal).First())
+            .ToList();
+        var items = new List<JsonObject>();
+        var facts = Db.Query("SELECT fact_key FROM applymind_facts").Select(r => Text(r, "fact_key")).ToHashSet(StringComparer.Ordinal);
+        foreach (var field in fields)
+        {
+            var catalog = Catalog.Match(field.Question);
+            var factKey = catalog is null ? null : Plan.FactKeyForCatalog(catalog.Id);
+            if (factKey is { Length: > 0 } && facts.Contains(factKey))
+            {
+                var wording = Questions.Canonicalize(field.Question).Trim();
+                if (wording.Length > 0)
+                    Db.Exec("INSERT INTO applymind_fact_wordings(fact_key, normalized_question) VALUES ($f, $n) ON CONFLICT(fact_key, normalized_question) DO NOTHING",
+                        ("$f", factKey), ("$n", wording));
+            }
+            if (field.Legal || FormScrape.IsLegal(field.Question, field.Options)) continue;
+            var exact = FindSavedAnswerExact(field.Question, Dek());
+            var answer = exact ?? (catalog is null ? null : FindSavedAnswer(catalog.Prompt));
+            if (string.IsNullOrWhiteSpace(answer)) continue;
+            var choice = field.Control is "combobox" or "select" or "checkbox" or "radio";
+            if (choice && field.Options.Length == 0 && exact is null) continue;
+            var mapped = Questions.UnambiguousControlValue(field.Control, field.Options, answer);
+            if (string.IsNullOrWhiteSpace(mapped)) continue;
+            if (field.Options.Length > 0 && !field.Options.Contains(mapped, StringComparer.OrdinalIgnoreCase) && choice)
+                continue;
+            var options = new JsonArray();
+            foreach (var option in field.Options) options.Add(option);
+            items.Add(new JsonObject
+            {
+                ["question"] = field.Question,
+                ["answer"] = mapped,
+                ["control"] = field.Control,
+                ["category"] = catalog?.Id ?? "general",
+                ["options"] = options,
+            });
+        }
+        var now = JsonUtil.Now();
+        var accepted = AcceptFills(items, now);
+        foreach (var item in items)
+        {
+            var question = item["question"].AsString() ?? "";
+            var normalized = Questions.Canonicalize(question).Trim();
+            var options = Strings(item["options"]);
+            var control = ControlOf(item["control"].AsString());
+            Db.Exec(@"UPDATE applymind_records SET control = $c, options_json = $o, updated_at = $t
+                WHERE deleted_at IS NULL AND status = 'accepted' AND normalized_question = $n",
+                ("$c", control), ("$o", JsonUtil.Stringify(options)), ("$t", now), ("$n", normalized));
+        }
+        CleanupScrapedMismatches(fields, now);
+        Db.MetaSet("applymind.scrapedFixtures", stamp);
+        Db.MetaSet("applymind.scrapedSeed", "3");
+        if (accepted > 0) TrainIfNeeded(true);
+        else TrainIfNeeded(true);
+        return true;
+    }
+
+    private void CleanupScrapedMismatches(List<ScrapedField> fields, string now)
+    {
+        var key = Dek();
+        var byQuestion = fields.GroupBy(f => Questions.Canonicalize(f.Question).Trim(), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(f => f.Options.Length).First(), StringComparer.Ordinal);
+        foreach (var r in Db.Query("SELECT id, original_question, normalized_question, control, options_json, answer_blob, status, provenance_json FROM applymind_records WHERE deleted_at IS NULL AND status = 'accepted'"))
+        {
+            var normalized = Text(r, "normalized_question").Trim();
+            if (!byQuestion.TryGetValue(normalized, out var field) && !byQuestion.TryGetValue(Questions.Canonicalize(Text(r, "original_question")).Trim(), out field))
+                continue;
+            if (ProvenanceOf(r["provenance_json"])["kind"].AsString() != "autofill") continue;
+            var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+            var mapped = Questions.UnambiguousControlValue(field.Control, field.Options, answer);
+            var choice = field.Control is "combobox" or "select" or "checkbox" or "radio";
+            var bad = (field.Legal || FormScrape.IsLegal(field.Question, field.Options))
+                || (choice && field.Options.Length > 0 && (string.IsNullOrWhiteSpace(mapped) || !field.Options.Contains(mapped, StringComparer.OrdinalIgnoreCase)))
+                || (Text(r, "original_question").Contains("reside in the location specified", StringComparison.OrdinalIgnoreCase)
+                    && answer is not ("Yes" or "No" or "yes" or "no"));
+            if (!bad) continue;
+            Db.Exec("UPDATE applymind_records SET deleted_at = $t, updated_at = $t WHERE id = $id", ("$t", now), ("$id", Text(r, "id")));
+        }
+        foreach (var junk in new[] { "Cover Letter", "Resume/CV" })
+        {
+            var normalized = Questions.Canonicalize(junk).Trim();
+            foreach (var r in Db.Query("SELECT id, answer_blob, provenance_json FROM applymind_records WHERE deleted_at IS NULL AND status = 'accepted' AND normalized_question = $n", ("$n", normalized)))
+            {
+                if (ProvenanceOf(r["provenance_json"])["kind"].AsString() != "autofill") continue;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (answer is "Yes" or "No" or "yes" or "no")
+                    Db.Exec("UPDATE applymind_records SET deleted_at = $t, updated_at = $t WHERE id = $id", ("$t", now), ("$id", Text(r, "id")));
+            }
+        }
+    }
+
+    private string? FindSavedAnswer(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        if (normalized.Length == 0) return null;
+        var key = Dek();
+        foreach (var status in new[] { "verified", "accepted" })
+        {
+            var answers = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in Db.Query("SELECT normalized_question, original_question, answer_blob FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type != 'long_form'", ("$s", status)))
+            {
+                var stored = Text(r, "normalized_question").Trim();
+                var fromOriginal = Questions.Canonicalize(Text(r, "original_question")).Trim();
+                if (stored != normalized && fromOriginal != normalized) continue;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (answer.Length > 0) answers.Add(answer);
+            }
+            if (answers.Count == 1) return answers.First();
+            if (answers.Count > 1) return null;
+        }
+        var catalog = Catalog.Match(question);
+        if (catalog is null) return null;
+        foreach (var text in catalog.Aliases.Prepend(catalog.Prompt))
+        {
+            if (Questions.Canonicalize(text).Trim() == normalized) continue;
+            var nested = FindSavedAnswerExact(text, key);
+            if (!string.IsNullOrWhiteSpace(nested)) return nested;
+        }
+        var factKey = Plan.FactKeyForCatalog(catalog.Id);
+        if (factKey is { Length: > 0 })
+        {
+            var blob = Db.Scalar("SELECT value_blob FROM applymind_facts WHERE fact_key = $k", ("$k", factKey))?.ToString();
+            if (!string.IsNullOrEmpty(blob))
+            {
+                var value = Crypto.OpenText(key, blob).Trim();
+                if (value.Length > 0) return value;
+            }
+        }
+        return null;
+    }
+
+    private string? FindSavedAnswerExact(string question, byte[] key)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        if (normalized.Length == 0) return null;
+        foreach (var status in new[] { "verified", "accepted" })
+        {
+            var answers = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in Db.Query("SELECT normalized_question, original_question, answer_blob FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type != 'long_form'", ("$s", status)))
+            {
+                var stored = Text(r, "normalized_question").Trim();
+                var fromOriginal = Questions.Canonicalize(Text(r, "original_question")).Trim();
+                if (stored != normalized && fromOriginal != normalized) continue;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (answer.Length > 0) answers.Add(answer);
+            }
+            if (answers.Count == 1) return answers.First();
+            if (answers.Count > 1) return null;
+        }
+        return null;
+    }
+
     private void SeedCatalogWordings()
     {
+        RefreshNormalizedQuestions();
         var facts = Db.Query("SELECT fact_key FROM applymind_facts").Select(r => Text(r, "fact_key")).ToHashSet(StringComparer.Ordinal);
         if (facts.Count == 0) return;
         foreach (var question in Catalog.Questions)
@@ -491,6 +1081,7 @@ internal sealed class Service(Func<Store> store, string keyFile)
         Db.Exec("UPDATE applymind_records SET deleted_at = $t, updated_at = $t WHERE id = $id", ("$t", now), ("$id", id));
         AddTombstone($"tomb_{row["source_answer_id"] ?? id}", row["source_answer_id"], row["pattern_id"], now);
         AddHistory(id, now, "deleted", "accepted", Crypto.SealJson(Dek(), answer));
+        CloseReviewsForRecord(id, now);
     }
 
     private void SplitContexts(string recordId, string? otherId, string? otherAnswer, string now)
@@ -513,6 +1104,93 @@ internal sealed class Service(Func<Store> store, string keyFile)
 
     private void CloseReview(string id, string now) =>
         Db.Exec("UPDATE applymind_reviews SET status = 'resolved', resolved_at = $t WHERE id = $id", ("$t", now), ("$id", id));
+
+    private void CloseReviewsForRecord(string recordId, string now) =>
+        Db.Exec("UPDATE applymind_reviews SET status = 'resolved', resolved_at = $t WHERE status = 'open' AND (record_id = $id OR other_record_id = $id)", ("$t", now), ("$id", recordId));
+
+    private void CloseReviewsForQuestion(string normalized, string now)
+    {
+        if (normalized.Trim().Length == 0) return;
+        Db.Exec("UPDATE applymind_reviews SET status = 'resolved', resolved_at = $t WHERE status = 'open' AND normalized_question = $n", ("$t", now), ("$n", normalized.Trim()));
+    }
+
+    private void CloseStaleReviews()
+    {
+        var now = JsonUtil.Now();
+        foreach (var review in Db.Query("SELECT id, record_id, other_record_id, normalized_question FROM applymind_reviews WHERE status = 'open'"))
+        {
+            var recordId = review["record_id"]?.ToString();
+            var otherId = review["other_record_id"]?.ToString();
+            var recordGone = !string.IsNullOrEmpty(recordId) && RecordDeletedOrMissing(recordId);
+            var otherGone = !string.IsNullOrEmpty(otherId) && RecordDeletedOrMissing(otherId);
+            if (recordGone || otherGone || IsProfileContactQuestion(Text(review, "normalized_question")))
+                CloseReview(Text(review, "id"), now);
+        }
+    }
+
+    private bool RecordDeletedOrMissing(string id)
+    {
+        var row = Db.Query("SELECT deleted_at FROM applymind_records WHERE id = $id", ("$id", id)).FirstOrDefault();
+        return row is null || row["deleted_at"] != null;
+    }
+
+    private bool SyncProfileContacts(JsonObject? profile, string now)
+    {
+        if (profile is null) return false;
+        var changed = false;
+        changed |= UpsertProfileContact("Email", profile["email"].AsString(), now, "email address");
+        changed |= UpsertProfileContact("Phone", profile["phone"].AsString(), now, "phone number", "mobile phone", "mobile number");
+        changed |= UpsertProfileContact("Full name", profile["fullName"].AsString(), now, "name", "legal name");
+        changed |= UpsertProfileContact("LinkedIn profile URL", profile["linkedinUrl"].AsString(), now, "linkedin", "linkedin url");
+        changed |= UpsertProfileContact("GitHub URL", profile["githubUrl"].AsString(), now, "github", "github url");
+        changed |= UpsertProfileContact("Location", FirstProfileValue(profile, "location", "city"), now, "current location", "location city");
+        changed |= UpsertProfileContact("Street address", profile["streetAddress"].AsString(), now, "address", "street");
+        changed |= UpsertProfileContact("City", profile["city"].AsString(), now);
+        changed |= UpsertProfileContact("State", profile["state"].AsString(), now);
+        changed |= UpsertProfileContact("Postal code", profile["postalCode"].AsString(), now, "zip", "zip code");
+        return changed;
+    }
+
+    private static string? FirstProfileValue(JsonObject profile, params string[] keys)
+    {
+        foreach (var key in keys)
+            if (profile[key].AsString() is { Length: > 0 } value) return value;
+        return null;
+    }
+
+    private bool UpsertProfileContact(string question, string? value, string now, params string[] aliases)
+    {
+        var answer = (value ?? "").Trim();
+        if (answer.Length == 0) return false;
+        var normalized = Questions.Canonicalize(question).Trim();
+        var names = aliases.Prepend(normalized).Select(a => Questions.Canonicalize(a).Trim()).Where(a => a.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        var key = Dek();
+        var live = Db.Query("SELECT id, answer_blob, status, normalized_question FROM applymind_records WHERE deleted_at IS NULL")
+            .Where(r => names.Contains(Text(r, "normalized_question").Trim(), StringComparer.Ordinal))
+            .ToList();
+        var changed = false;
+        if (live.Count == 0)
+        {
+            var id = "pc_" + Sha(normalized)[..24];
+            var blob = Crypto.SealJson(key, answer);
+            UpsertPattern(id, "general", normalized, now);
+            InsertRecord(new RecordRow(id, null, id, question, normalized, "general", "short_text", "[]", "verified", UserEntered, GeneralContext, null, now, null, blob), now);
+            AddHistory(id, now, "created", "verified", blob);
+            changed = true;
+        }
+        else
+        {
+            foreach (var row in live)
+            {
+                var previous = Crypto.OpenJson<string>(key, Text(row, "answer_blob")).Trim();
+                if (string.Equals(previous, answer, StringComparison.Ordinal) && Text(row, "status") == "verified") continue;
+                SetVerified(Text(row, "id"), UserEntered, answer, "corrected", now);
+                changed = true;
+            }
+        }
+        foreach (var name in names) CloseReviewsForQuestion(name, now);
+        return changed;
+    }
 
     private void OpenConflict(string id, Dictionary<string, object?> record, string answer, string? otherAnswer, string otherOrigin, string now)
     {
@@ -557,7 +1235,11 @@ internal sealed class Service(Func<Store> store, string keyFile)
             var now = JsonUtil.Now();
             var plan = Plan.Migration(answers, now);
             var counts = Db.InTransaction(() => Apply(plan, mode, now));
-            var model = TrainIfNeeded(counts.Changed).Model;
+            var contactsChanged = SyncProfileContacts(profile, now);
+            CloseStaleReviews();
+            SeedCatalogWordings();
+            var scraped = SeedScrapedForms();
+            var model = TrainIfNeeded(counts.Changed || contactsChanged || scraped).Model;
             if (model?["version"].AsString() is { } version) Db.MetaSet("applymind.trainedVersion", version);
             return $"ApplyMind migration: seen {plan.Records.Count}, created {counts.Created}, unchanged {counts.Unchanged}, edited {counts.Edited}, " +
                    $"proposals {counts.Proposals}, tierA {(model?["tierAUnlocked"].AsBool() == true ? "true" : "false")}";
@@ -603,7 +1285,8 @@ internal sealed class Service(Func<Store> store, string keyFile)
                 counts.Unchanged++;
                 continue;
             }
-            if (mode == ProfileSync.Preserve && Text(prev, "status") == "verified" && !deleted && !same)
+            if (mode == ProfileSync.Preserve && Text(prev, "status") == "verified" && !deleted && !same
+                && !IsProfileContactQuestion(rec.OriginalQuestion) && !IsProfileContactQuestion(rec.NormalizedQuestion))
             {
                 OpenConflict($"cf_profile_{id}", prev, current, rec.Answer, "Imported profile", now);
                 counts.Unchanged++;
@@ -633,13 +1316,15 @@ internal sealed class Service(Func<Store> store, string keyFile)
         {
             if (seen.Contains(Text(row, "source_answer_id")) || row["deleted_at"] != null || IsHeld(row["provenance_json"])) continue;
             var id = Text(row, "id");
-            if (mode == ProfileSync.Preserve && Text(row, "status") == "verified")
+            if (mode == ProfileSync.Preserve && Text(row, "status") == "verified"
+                && !IsProfileContactQuestion(Text(row, "original_question")) && !IsProfileContactQuestion(Text(row, "normalized_question")))
             {
                 OpenConflict($"cf_missing_{id}", row, Crypto.OpenJson<string>(key, Text(row, "answer_blob")), null, "The other computer no longer has this saved answer", now);
                 continue;
             }
             Db.Exec("UPDATE applymind_records SET deleted_at = $t, updated_at = $t WHERE id = $id", ("$t", now), ("$id", id));
             AddTombstone($"tomb_{row["source_answer_id"]}", row["source_answer_id"], row["pattern_id"], now);
+            CloseReviewsForRecord(id, now);
             counts.Changed = true;
         }
 

@@ -29,10 +29,7 @@ public partial class MainWindow : Window
     private ApplyMind.Service? _mind;
     private Sync.Service? _sync;
     private JobsBrowser? _browser;
-    private ClaudeChat? _claude;
-    private DeepSeekChat? _deepseek;
-    private SiteChat? _duck;
-    private SiteChat? _gemini;
+    private GptHub? _gpts;
     private GptPool? _gptPool;
     private CvPrompt? _cvPrompt;
     private AutoApply.Queue? _autoQueue;
@@ -77,6 +74,7 @@ public partial class MainWindow : Window
             RequireAsset(Path.Combine(Paths.AssetsDir, "deepseek-page.js"), "The DeepSeek Chat helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "duck-page.js"), "The Duck.ai helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "gemini-page.js"), "The Gemini helper is missing from the C# build output.");
+            RequireAsset(Path.Combine(Paths.AssetsDir, "chatgpt-page.js"), "The ChatGPT helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "auto-apply.js"), "The Auto Apply screen helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "gpt-connect.js"), "The GPTs screen helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "cv-prompt.js"), "The CV prompt screen helper is missing from the C# build output.");
@@ -96,22 +94,18 @@ public partial class MainWindow : Window
 
             await StartScreensAsync();
             await PrepareJobsAsync();
-            StartClaude();
-            StartDeepSeek();
-            StartDuck();
-            StartGemini();
+            _gpts = new GptHub(() => Db, () => this, _diagnostics, Emit, close => Dispatcher.BeginInvoke(() => AskAboutCheckLoop(close)),
+                () => _gptPool is { UsePool: true, QuietChatStatus: true });
+            _gpts.Start();
             _cvPrompt = new CvPrompt(() => Db);
-            _gptPool = new GptPool(() => Db, [
-                new ClaudeBackend(_claude!),
-                new DeepSeekBackend(_deepseek!),
-                new SiteBackend(_duck!),
-                new SiteBackend(_gemini!),
-            ], Emit, _cvPrompt);
+            _gptPool = new GptPool(() => Db, _gpts.Backends, Emit, _cvPrompt);
+            _gpts.Attach(_gptPool);
             _autoQueue = new AutoApply.Queue(() => Db);
+            _autoQueue.RecoverInterrupted();
             _autoQueue.NormalizePausedReasons();
-            _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
+            _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), _mind!, EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
                 (title, text) => Notify(title, text, FocusWindow));
-            _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _claude!, _deepseek!, _gptPool, _autoApply, _cvPrompt);
+            _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _gpts, _gptPool, _autoApply, _cvPrompt);
             UiView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 if (start.Error is null) return;
@@ -157,7 +151,10 @@ public partial class MainWindow : Window
         try
         {
             held = _mind!.HoldFillerRecords(Backup);
-            return new KnowledgeStart(held, _mind.SyncFromProfile(Db.GetProfileObject(), ProfileSync.Preserve, Backup), null);
+            var synced = _mind.SyncFromProfile(Db.GetProfileObject(), ProfileSync.Preserve, Backup);
+            _mind.FindAndTrainResumeReady();
+            _mind.LearnFromResumeReadyApplications();
+            return new KnowledgeStart(held, synced, null);
         }
         catch (Exception e)
         {
@@ -250,7 +247,11 @@ public partial class MainWindow : Window
 
         _input = new DiceInput(Path.Combine(Path.GetTempPath(), "ApplyFlow-uploads"));
         _browser = new JobsBrowser(_jobsView, _input, _diagnostics, Emit, LastSearch, RememberSearch, () => IsVisible ? this : null);
-        _jobsEnvironment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Paths.DataDir, "webview-jobs"));
+        var jobsOptions = new CoreWebView2EnvironmentOptions();
+        var locationRules = await GreenhouseLocationDns.HostResolverRulesAsync();
+        if (!string.IsNullOrWhiteSpace(locationRules))
+            jobsOptions.AdditionalBrowserArguments = "--host-resolver-rules=\"" + locationRules + "\"";
+        _jobsEnvironment = await CoreWebView2Environment.CreateAsync(browserExecutableFolder: null, userDataFolder: Path.Combine(Paths.DataDir, "webview-jobs"), options: jobsOptions);
         SyncOverlay();
     }
 
@@ -317,112 +318,6 @@ public partial class MainWindow : Window
     }
 
 
-    private void StartClaude()
-    {
-        _claude = new ClaudeChat(status => EmitChatStatus("claudeChat:status", status), OpenClaudeBrowserAsync, _diagnostics,
-            File.ReadAllText(Path.Combine(Paths.AssetsDir, "claude-page.js")), closeSignIn => Dispatcher.BeginInvoke(() => AskAboutCheckLoop(closeSignIn)));
-        _ = _claude.RunChecksAsync();
-    }
-
-    private async Task<IClaudeBrowser> OpenClaudeBrowserAsync()
-    {
-        try
-        {
-            return await ChromeHost.LaunchAsync(new ChromeHost.Options(Path.Combine(Paths.DataDir, "claude-chrome"), () => this, _diagnostics));
-        }
-        catch (Exception e)
-        {
-            _diagnostics.Record(ChromeHost.PartitionName, "claude chrome", "navigation-error", detail: $"Google Chrome unavailable, using the built-in browser: {e.Message}");
-            return new WebViewHost(Path.Combine(Paths.DataDir, "webview-claude"), () => IsVisible ? this : null, _diagnostics);
-        }
-    }
-
-
-    private void StartDeepSeek()
-    {
-        _deepseek = new DeepSeekChat(status => EmitChatStatus("deepseekChat:status", status), OpenDeepSeekBrowserAsync, _diagnostics,
-            File.ReadAllText(Path.Combine(Paths.AssetsDir, "deepseek-page.js")));
-        _ = _deepseek.RunChecksAsync();
-    }
-
-    private async Task<IClaudeBrowser> OpenDeepSeekBrowserAsync()
-    {
-        try
-        {
-            return await ChromeHost.LaunchAsync(new ChromeHost.Options(
-                Path.Combine(Paths.DataDir, "deepseek-chrome"), () => this, _diagnostics,
-                Partition: "chrome:applyflow-deepseek",
-                AppTitle: "DeepSeek Chat",
-                WorldName: "applyflow-deepseek",
-                SiteHost: "deepseek.com",
-                SignInTitle: "Sign in to DeepSeek Chat",
-                SignInHint: "ApplyFlow writes your resumes with your DeepSeek Chat account. Finish signing in and any security check below; ApplyFlow never completes them for you.",
-                WorkerSites: DeepSeekSite.WorkerSites,
-                ResetSites: DeepSeekSite.ResetSites));
-        }
-        catch (Exception e)
-        {
-            _diagnostics.Record("chrome:applyflow-deepseek", "deepseek chrome", "navigation-error", detail: $"Google Chrome unavailable, using the built-in browser: {e.Message}");
-            return new WebViewHost(Path.Combine(Paths.DataDir, "webview-deepseek"), () => IsVisible ? this : null, _diagnostics,
-                "persist:applyflow-deepseek", "DeepSeek Chat", "applyflow-deepseek", DeepSeekSite.WorkerAllowed);
-        }
-    }
-
-    private void StartDuck()
-    {
-        _duck = new SiteChat(ChatSites.Duck, status => EmitGpt("duck", status), OpenDuckBrowserAsync, _diagnostics,
-            File.ReadAllText(Path.Combine(Paths.AssetsDir, "duck-page.js")));
-        _ = _duck.RunChecksAsync();
-    }
-
-    private async Task<IClaudeBrowser> OpenDuckBrowserAsync() =>
-        await OpenSiteBrowserAsync(ChatSites.Duck, "duck-chrome", "webview-duck");
-
-    private void StartGemini()
-    {
-        _gemini = new SiteChat(ChatSites.Gemini, status => EmitGpt("gemini", status), OpenGeminiBrowserAsync, _diagnostics,
-            File.ReadAllText(Path.Combine(Paths.AssetsDir, "gemini-page.js")));
-        _ = _gemini.RunChecksAsync();
-    }
-
-    private async Task<IClaudeBrowser> OpenGeminiBrowserAsync() =>
-        await OpenSiteBrowserAsync(ChatSites.Gemini, "gemini-chrome", "webview-gemini");
-
-    private async Task<IClaudeBrowser> OpenSiteBrowserAsync(ChatSite site, string chromeDir, string webviewDir)
-    {
-        try
-        {
-            return await ChromeHost.LaunchAsync(new ChromeHost.Options(
-                Path.Combine(Paths.DataDir, chromeDir), () => this, _diagnostics,
-                Partition: $"chrome:applyflow-{site.Id}",
-                AppTitle: site.Label,
-                WorldName: $"applyflow-{site.Id}",
-                SiteHost: site.Host,
-                SignInTitle: $"Connect {site.Label}",
-                SignInHint: $"ApplyFlow writes your resumes with {site.Label}. Finish signing in and any security check below; ApplyFlow never completes them for you.",
-                WorkerSites: site.WorkerSites,
-                ResetSites: site.ResetSites));
-        }
-        catch (Exception e)
-        {
-            _diagnostics.Record($"chrome:applyflow-{site.Id}", $"{site.Id} chrome", "navigation-error", detail: $"Google Chrome unavailable, using the built-in browser: {e.Message}");
-            return new WebViewHost(Path.Combine(Paths.DataDir, webviewDir), () => IsVisible ? this : null, _diagnostics,
-                $"persist:applyflow-{site.Id}", site.Label, $"applyflow-{site.Id}", site.WorkerAllowed);
-        }
-    }
-
-    private void EmitChatStatus(string eventName, ClaudeStatus status)
-    {
-        if (_gptPool is { UsePool: true, QuietChatStatus: true }) return;
-        Emit(eventName, status);
-    }
-
-    private void EmitGpt(string id, ClaudeStatus status)
-    {
-        Emit($"{id}Chat:status", status);
-        if (_gptPool != null) Emit("gptPool:status", _gptPool.Snapshot());
-    }
-
     private void AskAboutCheckLoop(Action closeSignIn)
     {
         var keepTrying = new WinForms.TaskDialogButton("Keep trying");
@@ -482,6 +377,7 @@ public partial class MainWindow : Window
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add("Open ApplyFlow", null, (_, _) => FocusWindow());
         menu.Items.Add("Start Jobright Auto Apply", null, (_, _) => StartAutoApply());
+        menu.Items.Add("Apply Resume Ready applications", null, (_, _) => StartResumeReadyApply());
         menu.Items.Add("Retry paused jobs", null, (_, _) => RetryPausedJobs());
         menu.Items.Add("Stop Auto Apply", null, (_, _) => _autoApply?.Stop());
         menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -547,6 +443,15 @@ public partial class MainWindow : Window
         Notify("Auto Apply started", "ApplyFlow is applying Jobright Autofill jobs. Blocked jobs stay paused and the next job continues.", FocusWindow);
     }
 
+    private void StartResumeReadyApply()
+    {
+        if (_autoApply is null) return;
+        ShowView("apply");
+        _autoApply.StartResumeReady();
+        SyncOverlay();
+        Notify("Resume Ready apply started", "ApplyFlow is applying Resume Ready applications with the tailored resumes already saved for those jobs.", FocusWindow);
+    }
+
     private void RetryPausedJobs()
     {
         if (_autoApply is null || _autoQueue is null) return;
@@ -585,10 +490,7 @@ public partial class MainWindow : Window
         if (_tray != null) _tray.Visible = false;
         try
         {
-            if (_claude != null) await _claude.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            if (_deepseek != null) await _deepseek.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            if (_duck != null) await _duck.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            if (_gemini != null) await _gemini.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            if (_gpts != null) await _gpts.CloseAsync();
         }
         catch (Exception) { }
         CleanUp();
@@ -601,10 +503,7 @@ public partial class MainWindow : Window
         _cleanedUp = true;
         _reminders.Stop();
         if (PresentationSource.FromVisual(this) is HwndSource source) UnregisterHotKey(source.Handle, HotkeyId);
-        _ = _claude?.CloseAsync();
-        _ = _deepseek?.CloseAsync();
-        _ = _duck?.CloseAsync();
-        _ = _gemini?.CloseAsync();
+        _ = _gpts?.CloseAsync();
         _overlay?.Close();
         _jobsView.Dispose();
         UiView.Dispose();
@@ -651,6 +550,12 @@ public partial class MainWindow : Window
 
     private void FindApplication() => Emit("app:navigate", new { view = "applications", search = true });
     private void ReloadPage() => _browser?.ReloadActive();
+    private void ToggleRail(object sender, RoutedEventArgs e) => ToggleRailFromKeyboard();
+    private void ToggleRailFromKeyboard()
+    {
+        if (UiView.CoreWebView2 is null) return;
+        _ = UiView.CoreWebView2.ExecuteScriptAsync("window.__afToggleRail && window.__afToggleRail()");
+    }
 
     private void NewBrowserTab()
     {

@@ -180,7 +180,7 @@ internal sealed class SiteChat
         }
     }
 
-    private bool IsGemini => _site.Id == "gemini";
+    private bool IsGemini => _site.Host == "gemini.google.com";
 
     private static bool IsGeminiChat(string href) =>
         Uri.TryCreate(href, UriKind.Absolute, out var url)

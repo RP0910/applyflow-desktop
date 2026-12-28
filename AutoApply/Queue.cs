@@ -104,6 +104,41 @@ internal sealed class Queue(Func<Store> store)
             .Select(FromRow).FirstOrDefault();
     }
 
+    public QueueJob? NextQueuedResumeReady()
+    {
+        DropApplied();
+        return Db.Query(@"SELECT j.* FROM auto_apply_jobs j
+            INNER JOIN applications a ON a.job_key = j.job_key
+            WHERE j.status = $s AND a.stage = 'Resume Ready'
+            ORDER BY a.date_prepared DESC LIMIT 1", ("$s", Queued))
+            .Select(FromRow).FirstOrDefault();
+    }
+
+    public int EnqueueResumeReady()
+    {
+        DropApplied();
+        var n = 0;
+        foreach (var row in Db.Query("SELECT job_key, job_url, title, company FROM applications WHERE stage = 'Resume Ready' ORDER BY date_prepared DESC"))
+        {
+            var jobKey = row["job_key"]?.ToString() ?? "";
+            var company = row["company"]?.ToString() ?? "";
+            if (jobKey.Length == 0 || AlreadyApplied(jobKey)) continue;
+            if (company.Contains("OpenAI", StringComparison.OrdinalIgnoreCase)) continue;
+            var jobId = jobKey.StartsWith("jobright:", StringComparison.OrdinalIgnoreCase) ? jobKey["jobright:".Length..] : null;
+            var url = row["job_url"]?.ToString();
+            if (string.IsNullOrWhiteSpace(url) && jobId is { Length: > 0 })
+                url = "https://jobright.ai/jobs/info/" + jobId;
+            if (string.IsNullOrWhiteSpace(url)) continue;
+            var existing = Get(jobKey);
+            if (existing is { Status: Skipped } && (existing.Reason ?? "").Contains("Apply Now", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var now = JsonUtil.Now();
+            Save(new QueueJob(jobKey, jobId, url, row["title"]?.ToString() ?? "", company, Queued, null, "resume-ready", existing?.CreatedAt ?? now, now));
+            n++;
+        }
+        return n;
+    }
+
     public QueueJob? Get(string jobKey) =>
         Db.Query("SELECT * FROM auto_apply_jobs WHERE job_key = $k", ("$k", jobKey)).Select(FromRow).FirstOrDefault();
 

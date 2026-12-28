@@ -1,0 +1,3839 @@
+[
+  {
+    "source": "impiricus-job.html",
+    "question": "First Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "first_name"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Last Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "last_name"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "email"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "phone"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Resume/CV",
+    "control": "textarea",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "resume_text"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Cover Letter",
+    "control": "textarea",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "cover_letter_text"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "LinkedIn Profile",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "question_18708694008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Website",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "question_18708695008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Where are you based?",
+    "control": "combobox",
+    "options": [
+      "New York City metropolitan area",
+      "Atlanta metropolitan area",
+      "Other US city (specify below)",
+      "Outside of the US"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708696008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "If \"other\" above, please specify city and state.",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "question_18708697008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Do you have a bachelor's degree (4-year degree) in Computer Science, Computer Engineering, or closely related STEM field?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708698008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "How many years of experience do you have as a professional software engineer with a focus on generative AI technologies?",
+    "control": "combobox",
+    "options": [
+      "0 - 1",
+      "1 - 2",
+      "2 - 3",
+      "3 - 4",
+      "4 - 5",
+      "5 - 6",
+      "6 - 7",
+      "7 - 8",
+      "8 +"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708699008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Which best describes your experience with generative AI and prompt engineering?",
+    "control": "combobox",
+    "options": [
+      "I have designed and optimized prompts and built applications using generative AI models in production.",
+      "I have hands-on experience experimenting with generative AI and writing prompts, but not in production.",
+      "I have only used generative AI tools as an end user, not in a technical capacity.",
+      "I have no experience with generative AI."
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708700008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Which statement best reflects your experience with AWS infrastructure (or similar cloud infra)?",
+    "control": "combobox",
+    "options": [
+      "I've architected and operated complex, production AWS systems with full ownership of networking, scaling, and optimization.",
+      "I've built and deployed applications on AWS (or similar) with solid hands-on use of EC2, S3, and basic networking.",
+      "I've used AWS services (or similar) in limited or guided projects with partial understanding of infrastructure.",
+      "I have minimal or no hands-on cloud infrastructure experience; only familiar with basic concepts."
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708701008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Have you worked on a software engineering team using Agile methodologies?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708703008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Do you have experience working with Pharmaceutical companies (not required)?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708704008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "What is your base salary expectation?",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "question_18708705008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Will you now or in the future require sponsorship to work in the U.S.?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708706008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Are you authorized to work in the US?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708707008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Are you 18 years of age or older?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18710577008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Do you currently have, or are you subject to, any non-compete, non-solicitation, confidentiality, or other restrictive agreements with a current or former employer that may limit or affect your ability to perform in a role at Impiricus? *Disclosure will not affect your candidacy and is only used for compliance purposes.",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_18708708008"
+  },
+  {
+    "source": "impiricus-job.html",
+    "question": "Country",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "VeteranStatus",
+    "control": "combobox",
+    "options": [
+      "I don't wish to answer",
+      "I identify as one or more of the classifications of a protected veteran",
+      "I am not a protected veteran"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "veteran_status"
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Location",
+    "control": "combobox",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "location"
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "VeteranStatus",
+    "control": "combobox",
+    "options": [
+      "I don't wish to answer",
+      "I identify as one or more of the classifications of a protected veteran",
+      "I am not a protected veteran"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "veteran_status"
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Race",
+    "control": "combobox",
+    "options": [
+      "Decline To Self Identify",
+      "Two or More Races",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Hispanic or Latino",
+      "Black or African American",
+      "Asian",
+      "American Indian or Alaskan Native"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "race"
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Gender",
+    "control": "combobox",
+    "options": [
+      "Decline To Self Identify",
+      "Female",
+      "Male"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "gender"
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "First Name * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Last Name * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Email * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Location * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Phone * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Resume/CV * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "LinkedIn Profile * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Which languages do you speak? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "What state do you currently reside in? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Do you currently reside in the location specified for this role? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Have you ever been employed by Nebius before? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "If hired, can you produce acceptable evidence of your identity and authorization to work in the country where this position is located? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "If hired, will you require immigration assistance or employer sponsorship from Nebius to begin employment or at any time in the future to continue working lawfully in the country where this position is located? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "I have read Nebius’s Candidates Privacy Policy. * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": true,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "nebius-job.html",
+    "question": "Do you consent to Nebius retaining your data for consideration for future employment opportunities for up to 720 days? * ( required )",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": true,
+    "name": null
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "First Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "first_name"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Last Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "last_name"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Preferred First Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "preferred_name"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "email"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "phone"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Candidate Location",
+    "control": "combobox",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "candidate_location"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Resume/CV",
+    "control": "textarea",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "resume_text"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Cover Letter",
+    "control": "textarea",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "cover_letter_text"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "This is a remote role that requires flexibility to work from 7:00 AM to 10:00 AM Pacific Time in order to support collaboration across multiple time zones. Are you able to accommodate this schedule?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_4018616009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Are you located in the following countries: Cuba, Iran, North Korea, Syria, Russia and the Crimea, Donetsk, and Luhansk regions of Ukraine",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_4018617009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Where are you located? (State/Province & Country)",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "question_5685515009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "How many years of experience do you have as a software engineer?",
+    "control": "combobox",
+    "options": [
+      "None",
+      "1 year",
+      "2 years",
+      "3+ years"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_4024427009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Do you have hands-on experience building production applications powered by Large Language Models (LLMs)?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_4023420009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "LinkedIn URL",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "question_4018618009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "GitHub URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "question_4018619009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Twitter URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "question_4018620009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Portfolio/Other URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "question_4018621009"
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Country",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Location (City)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Gender",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Are you Hispanic/Latino?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "stackblitz-job.html",
+    "question": "Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "First Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "first_name"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Last Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "last_name"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Preferred First Name",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "preferred_name"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "email"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "phone"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Candidate Location",
+    "control": "combobox",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "candidate_location"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Resume/CV",
+    "control": "textarea",
+    "options": [],
+    "required": true,
+    "legal": false,
+    "name": "resume_text"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Cover Letter",
+    "control": "textarea",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "cover_letter_text"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "LinkedIn Profile URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "question_67505007"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "How did you hear about Twilio?",
+    "control": "checkbox",
+    "options": [
+      "Careers Website",
+      "LinkedIn",
+      "Twitter",
+      "Glassdoor",
+      "Indeed",
+      "Twilio Blog",
+      "Conference or Event",
+      "Content (e.g. videos, ads, billboards etc)",
+      "Other"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_67505008[]"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Are you legally authorized to work in the United States?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_67505009"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_67505010"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Please indicate whether you are either a citizen or resident of any of the following countries: Cuba, Iran, North Korea, Syria or Crimea Region of Ukraine.",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "legal": false,
+    "name": "question_67505011"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "By clicking the \"Acknowledge\" button, you acknowledge that Twilio processes data in accordance with the Twilio Applicant Privacy Policy.",
+    "control": "checkbox",
+    "options": [
+      "Acknowledge"
+    ],
+    "required": true,
+    "legal": true,
+    "name": "question_67505012[]"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "By checking this box, I confirm I have read, reviewed and understood the guidelines outlined in the Candidate AI Responsible Use Policy. I affirm that all the information and materials I submit throughout my application and candidacy will reflect my own work and experience.",
+    "control": "checkbox",
+    "options": [
+      "Acknowledge"
+    ],
+    "required": true,
+    "legal": true,
+    "name": "question_67505013[]"
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Country",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Location (City)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Voluntary Self-Identification of Gender",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Voluntary Self-Identification of Race/Ethnicity",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Protected Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "twilio-job.html",
+    "question": "Voluntary Self-Identification of Sexual Orientation",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you at least 18 years of age?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you willing to relocate for this role?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No",
+      "Already in the area"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you able to work on-site / hybrid as required?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you willing to travel for this position?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No",
+      "Limited travel only"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Where are you currently located? (city, state / country)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What are your salary expectations?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "When can you start?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you consent to a background check?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you hold an active security clearance?",
+    "control": "combobox",
+    "options": [
+      "None",
+      "Confidential",
+      "Secret",
+      "Top Secret",
+      "TS/SCI",
+      "Public Trust",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you previously worked for this company?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you have relatives who work for this company?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of professional experience do you have?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your highest level of education?",
+    "control": "combobox",
+    "options": [
+      "High school",
+      "Associate",
+      "Bachelor's",
+      "Master's",
+      "Doctorate / PhD",
+      "Other",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Portfolio, GitHub, or personal website",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How did you hear about this job?",
+    "control": "combobox",
+    "options": [
+      "LinkedIn",
+      "Indeed",
+      "Dice",
+      "Company website",
+      "Referral",
+      "Recruiter",
+      "Job board",
+      "Other"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Disability status (voluntary)",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "I have a disability",
+      "No",
+      "I do not have a disability",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "I am a Military or Veteran Spouse",
+    "control": "combobox",
+    "options": [
+      "I am not a protected veteran",
+      "I identify as a protected veteran",
+      "I am a veteran but not a protected veteran",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your minimum salary requirement?* What is your minimum salary requirement?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Which timezone are you currently located in?",
+    "control": "combobox",
+    "options": [
+      "PST",
+      "MST",
+      "CST",
+      "EST"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having orig",
+    "control": "combobox",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "combobox",
+    "options": [
+      "I identify as one or more of the classifications of protected veteran listed above",
+      "I am not a protected veteran",
+      "I decline to self-identify for protected veteran status"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you now or will you in the future require sponsorship or other employer support to secure or maintain authorization to work in the United States? [“Other em",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you authorized to work lawfully in the United States for Dandy? This job has application limitsPlease note that cand",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Linkedin",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Preferred Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What are your hourly/salary expectations?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Applicant Initials:",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "If you were referred by a Current Employee, please list their name. If this is not applicable, please list N/A.",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Security Tool Experience:",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Years of Experience:",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Desired salary",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Why are you interested in joining SandboxAQ?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Degree",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How did you hear about the position?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you previously worked for an Unlock Health company?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Please indicate your desired salary range for this position",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require visa sponsorship for employment?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Gender (voluntary)",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Race / ethnicity (voluntary)",
+    "control": "combobox",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn profile URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How would you describe your gender identity? (mark all that apply)",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How would you describe your racial/ethnic background? (mark all that apply)",
+    "control": "combobox",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How would you describe your sexual orientation? (mark all that apply)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you identify as transgender?",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, or other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), and learning?",
+    "control": "combobox",
+    "options": [
+      "Yes, I have a disability",
+      "No, I do not have a disability",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you a veteran or active member of the United States Armed Forces?",
+    "control": "combobox",
+    "options": [
+      "I am not a protected veteran",
+      "I identify as a protected veteran",
+      "I am a veteran but not a protected veteran",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Gender",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you Hispanic/Latino?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Please identify your race",
+    "control": "combobox",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require Tebra to commence (“sponsor”) an immigration case in order to employ you (for example, H-1B or other employment-based immigration case)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of professional software development experience do you have?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of hands-on ML engineering or applied AI experience do you have?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you personally built, evaluated, and operated an application using an LLM in production? [1 = Yes; 2 = Contributed to some of these activities; 3 = Prototype or research only; 4 = No]",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What annual total compensation are you seeking, including base and target bonus?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "In 3–5 sentences, describe what the application did, what you personally owned, how you evaluated it, and what changed for users after launch. Please omit confidential information.",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "In 3–5 sentences, describe what the application did, what you personally owned, how you evaluated it, and what changed for users after launch. Please omit confidential information.",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country where this role is located? This job has application limitsPlease Note",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located? This job has a",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the United States?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you ever been employed by Nebius before?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Race",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you ever been employed by Nebius before?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "If hired, can you produce acceptable evidence of your identity and authorization to work in the country where this position is located?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "If hired, will you require immigration assistance or employer sponsorship from Nebius to begin employment or at any time in the future to continue working lawfully in the country where this position is located?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Which languages do you speak?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Current or Last Company",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your desired salary range for this role, including base and any variable or on-target earnings?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country you are based in?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future need an employer to sponsor you for a work visa (e.g., H-1B, etc) in the country where you will be working?",
+    "control": "combobox",
+    "options": [
+      "Yes, I will need sponsorship for a work visa.",
+      "No, I will not need sponsorship for a work visa."
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Why did you decide to apply to this role at ClickUp?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you located in the following countries: Cuba, Iran, North Korea, Syria, Russia and the Crimea, Donetsk, and Luhansk regions of Ukraine",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you have hands-on experience building production applications powered by Large Language Models (LLMs)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of experience do you have as a software engineer?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "This is a remote role that requires flexibility to work from 7:00 AM to 10:00 AM Pacific Time in order to support collaboration across multiple time zones. Are",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "This is a remote role that requires flexibility to work from 7:00 AM to 10:00 AM Pacific Time in order to support collaboration across multiple time zones. Are you able to accommodate this schedule?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Input gender",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having origins in any of the original peoples of Eu",
+    "control": "combobox",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn or Professional Website:",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Start typing...",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your desired salary range for this role, including base and any variable or on-target earnings?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Why did you decide to apply to this role at ClickUp?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country you are based in?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future need an employer to sponsor you for a work visa (e.g., H-1B, etc) in the country where you will be working?",
+    "control": "combobox",
+    "options": [
+      "Yes, I will need sponsorship for a work visa.",
+      "No, I will not need sponsorship for a work visa."
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Input gender",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having origins in any of the original peoples of Eu",
+    "control": "combobox",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "combobox",
+    "options": [
+      "I identify as one or more of the classifications of protected veteran listed above",
+      "I am not a protected veteran",
+      "I decline to self-identify for protected veteran status"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country you are based in?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Location",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Please identify your race",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Please identify your race",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "First Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Last Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Preferred First Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Country",
+    "control": "checkbox",
+    "options": [
+      "United States +1"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Location (City)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "This is a remote role that requires flexibility to work from 7:00 AM to 10:00 AM Pacific Time in order to support collaboration across multiple time zones. Are you able to accommodate this schedule?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you located in the following countries: Cuba, Iran, North Korea, Syria, Russia and the Crimea, Donetsk, and Luhansk regions of Ukraine",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Where are you located? (State/Province & Country)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of experience do you have as a software engineer?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you have hands-on experience building production applications powered by Large Language Models (LLMs)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "GitHub URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Twitter URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Portfolio/Other URL",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Gender",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you Hispanic/Latino?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Country",
+    "control": "combobox",
+    "options": [
+      "United States +1",
+      "Afghanistan +93",
+      "Åland Islands +358",
+      "Albania +355",
+      "Algeria +213",
+      "American Samoa +1",
+      "Andorra +376",
+      "Angola +244",
+      "Anguilla +1",
+      "Antigua & Barbuda +1",
+      "Argentina +54",
+      "Armenia +374",
+      "Aruba +297",
+      "Ascension Island +247",
+      "Australia +61",
+      "Austria +43",
+      "Azerbaijan +994",
+      "Bahamas +1",
+      "Bahrain +973",
+      "Bangladesh +880",
+      "Barbados +1",
+      "Belarus +375",
+      "Belgium +32",
+      "Belize +501",
+      "Benin +229",
+      "Bermuda +1",
+      "Bhutan +975",
+      "Bolivia +591",
+      "Bosnia & Herzegovina +387",
+      "Botswana +267",
+      "Brazil +55",
+      "British Indian Ocean Territory +246",
+      "British Virgin Islands +1",
+      "Brunei +673",
+      "Bulgaria +359",
+      "Burkina Faso +226",
+      "Burundi +257",
+      "Cambodia +855",
+      "Cameroon +237",
+      "Canada +1",
+      "Cape Verde +238",
+      "Caribbean Netherlands +599",
+      "Cayman Islands +1",
+      "Central African Republic +236",
+      "Chad +235",
+      "Chile +56",
+      "China +86",
+      "Christmas Island +61",
+      "Cocos (Keeling) Islands +61",
+      "Colombia +57",
+      "Comoros +269",
+      "Congo - Brazzaville +242",
+      "Congo - Kinshasa +243",
+      "Cook Islands +682",
+      "Costa Rica +506",
+      "Côte d’Ivoire +225",
+      "Croatia +385",
+      "Cuba +53",
+      "Curaçao +599",
+      "Cyprus +357",
+      "Czechia +420",
+      "Denmark +45",
+      "Djibouti +253",
+      "Dominica +1",
+      "Dominican Republic +1",
+      "Ecuador +593",
+      "Egypt +20",
+      "El Salvador +503",
+      "Equatorial Guinea +240",
+      "Eritrea +291",
+      "Estonia +372",
+      "Eswatini +268",
+      "Ethiopia +251",
+      "Falkland Islands +500",
+      "Faroe Islands +298",
+      "Fiji +679",
+      "Finland +358",
+      "France +33",
+      "French Guiana +594",
+      "French Polynesia +689",
+      "Gabon +241",
+      "Gambia +220",
+      "Georgia +995",
+      "Germany +49",
+      "Ghana +233",
+      "Gibraltar +350",
+      "Greece +30",
+      "Greenland +299",
+      "Grenada +1",
+      "Guadeloupe +590",
+      "Guam +1",
+      "Guatemala +502",
+      "Guernsey +44",
+      "Guinea +224",
+      "Guinea-Bissau +245",
+      "Guyana +592",
+      "Haiti +509",
+      "Honduras +504",
+      "Hong Kong SAR China +852",
+      "Hungary +36",
+      "Iceland +354",
+      "India +91",
+      "Indonesia +62",
+      "Iran +98",
+      "Iraq +964",
+      "Ireland +353",
+      "Isle of Man +44",
+      "Israel +972",
+      "Italy +39",
+      "Jamaica +1",
+      "Japan +81",
+      "Jersey +44",
+      "Jordan +962",
+      "Kazakhstan +7",
+      "Kenya +254",
+      "Kiribati +686",
+      "Kosovo +383",
+      "Kuwait +965",
+      "Kyrgyzstan +996",
+      "Laos +856",
+      "Latvia +371",
+      "Lebanon +961",
+      "Lesotho +266",
+      "Liberia +231",
+      "Libya +218",
+      "Liechtenstein +423",
+      "Lithuania +370",
+      "Luxembourg +352",
+      "Macao SAR China +853",
+      "Madagascar +261",
+      "Malawi +265",
+      "Malaysia +60",
+      "Maldives +960",
+      "Mali +223",
+      "Malta +356",
+      "Marshall Islands +692",
+      "Martinique +596",
+      "Mauritania +222",
+      "Mauritius +230",
+      "Mayotte +262",
+      "Mexico +52",
+      "Micronesia +691",
+      "Moldova +373",
+      "Monaco +377",
+      "Mongolia +976",
+      "Montenegro +382",
+      "Montserrat +1",
+      "Morocco +212",
+      "Mozambique +258",
+      "Myanmar (Burma) +95",
+      "Namibia +264",
+      "Nauru +674",
+      "Nepal +977",
+      "Netherlands +31",
+      "New Caledonia +687",
+      "New Zealand +64",
+      "Nicaragua +505",
+      "Niger +227",
+      "Nigeria +234",
+      "Niue +683",
+      "Norfolk Island +672",
+      "North Korea +850",
+      "North Macedonia +389",
+      "Northern Mariana Islands +1",
+      "Norway +47",
+      "Oman +968",
+      "Pakistan +92",
+      "Palau +680",
+      "Palestinian Territories +970",
+      "Panama +507",
+      "Papua New Guinea +675",
+      "Paraguay +595",
+      "Peru +51",
+      "Philippines +63",
+      "Poland +48",
+      "Portugal +351",
+      "Puerto Rico +1",
+      "Qatar +974",
+      "Réunion +262",
+      "Romania +40",
+      "Russia +7",
+      "Rwanda +250",
+      "Samoa +685",
+      "San Marino +378",
+      "São Tomé & Príncipe +239",
+      "Saudi Arabia +966",
+      "Senegal +221",
+      "Serbia +381",
+      "Seychelles +248",
+      "Sierra Leone +232",
+      "Singapore +65",
+      "Sint Maarten +1",
+      "Slovakia +421",
+      "Slovenia +386",
+      "Solomon Islands +677",
+      "Somalia +252",
+      "South Africa +27",
+      "South Korea +82",
+      "South Sudan +211",
+      "Spain +34",
+      "Sri Lanka +94",
+      "St. Barthélemy +590",
+      "St. Helena +290",
+      "St. Kitts & Nevis +1",
+      "St. Lucia +1",
+      "St. Martin +590",
+      "St. Pierre & Miquelon +508",
+      "St. Vincent & Grenadines +1",
+      "Sudan +249",
+      "Suriname +597",
+      "Svalbard & Jan Mayen +47",
+      "Sweden +46",
+      "Switzerland +41",
+      "Syria +963",
+      "Taiwan +886",
+      "Tajikistan +992",
+      "Tanzania +255",
+      "Thailand +66",
+      "Timor-Leste +670",
+      "Togo +228",
+      "Tokelau +690",
+      "Tonga +676",
+      "Trinidad & Tobago +1",
+      "Tunisia +216",
+      "Turkey +90",
+      "Turkmenistan +993",
+      "Turks & Caicos Islands +1",
+      "Tuvalu +688",
+      "U.S. Virgin Islands +1",
+      "Uganda +256",
+      "Ukraine +380",
+      "United Arab Emirates +971",
+      "United Kingdom +44",
+      "Uruguay +598",
+      "Uzbekistan +998",
+      "Vanuatu +678",
+      "Vatican City +39",
+      "Venezuela +58",
+      "Vietnam +84",
+      "Wallis & Futuna +681",
+      "Western Sahara +212",
+      "Yemen +967",
+      "Zambia +260",
+      "Zimbabwe +263"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Location (City)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "This is a remote role that requires flexibility to work from 7:00 AM to 10:00 AM Pacific Time in order to support collaboration across multiple time zones. Are you able to accommodate this schedule?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you located in the following countries: Cuba, Iran, North Korea, Syria, Russia and the Crimea, Donetsk, and Luhansk regions of Ukraine",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of experience do you have as a software engineer?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you have hands-on experience building production applications powered by Large Language Models (LLMs)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Gender",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you Hispanic/Latino?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Full Legal Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Preferred Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Phone number",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn Profile",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Current or Last Company",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Start typing...",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What are your salary expectations?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the United States?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the United States?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What City and State do you live in?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Start typing...",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you based between US Mountain Time and Eastern European Time?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you currently or will you in the future require employer sponsored work authorization in that location?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What compensation are you targeting?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you shipped an LLM-powered feature to real users (beyond a prototype or demo) and owned it in production?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Read raw outputs and counted failure types",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Built a test set of good and bad examples",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Agreed quality criteria with a PM or stakeholders",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Used an LLM as a judge",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Checked an LLM judge against human labels",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Compared versions with statistics (e.g. confidence intervals or a paired comparison",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Changed prompts, model or pipeline based on what I measured",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Tracked user feedback or engagement after release",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "None of these",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Built RAG or retrieval",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Ran A/B tests on a user-facing feature",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Monitored LLM cost, latency or drift",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Used workflow orchestration (e.g. Temporal",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Built pipelines that handle retries and reruns safely",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "None of these",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Python",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Python and another language",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Mainly another language",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How do you use AI coding tools in your work, and how do you check what they produce?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you based between US Mountain Time and Eastern European Time?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you currently or will you in the future require employer sponsored work authorization in that location?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you shipped an LLM-powered feature to real users (beyond a prototype or demo) and owned it in production?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "First Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Last Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn Profile",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Location",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Country",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Which languages do you speak?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What state do you currently reside in?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you currently reside in the location specified for this role?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you ever been employed by Nebius before?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "If hired, can you produce acceptable evidence of your identity and authorization to work in the country where this position is located?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "If hired, will you require immigration assistance or employer sponsorship from Nebius to begin employment or at any time in the future to continue working lawfully in the country where this position is located?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Candidates Privacy Policy",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": true,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Gender",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Race",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you consent to Nebius retaining your data for consideration for future employment opportunities for up to 720 days?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": true,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Full Legal Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Start typing...",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Please list your scholarly literature/academic publications related to speech processing, STT/TTS, or similar.",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is the most impressive thing you’ve personally built or automated with AI? Describe exactly what you did, how it worked, and the measurable outcome",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Please describe your other relevant technical skills for this role. Include the technologies, systems, or tools you have used. For example, what is your level of comfort with training AI models in PyTorch/other libraries?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country where this role is located? This job has application limitsPlease Note",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located? This job has a",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "About Interview RecordingTo keep your interview experience seamless and distraction-free, we use an AI Notetaker to record and transcribe our interviews. This helps interviewers focus fully on the con",
+    "control": "combobox",
+    "options": [
+      "Yes, I consent to be recorded",
+      "Opt out of recording"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Input gender",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having origins in any of the original peoples of Eu",
+    "control": "combobox",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "combobox",
+    "options": [
+      "I identify as one or more of the classifications of protected veteran listed above",
+      "I am not a protected veteran",
+      "I decline to self-identify for protected veteran status"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you legally authorized to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "First Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Last Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Preferred First Name",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Email",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Country",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Phone",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Location (City)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your legal first name?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your legal middle name (optional)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What is your legal last name?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Country",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Address Line 1",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Address Line 2",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "City",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "State",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Postal Code",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you authorized to work lawfully in the United States for Tebra?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Will you now or in the future require Tebra to commence (“sponsor”) an immigration case in order to employ you (for example, H-1B or other employment-based immigration case)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "LinkedIn Profile",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Website",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of professional software development experience do you have?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How many years of hands-on ML engineering or applied AI experience do you have?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Have you personally built, evaluated, and operated an application using an LLM in production? [1 = Yes; 2 = Contributed to some of these activities; 3 = Prototype or research only; 4 = No]",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "In 3–5 sentences, describe what the application did, what you personally owned, how you evaluated it, and what changed for users after launch. Please omit confidential information.",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "What annual total compensation are you seeking, including base and target bonus?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How would you describe your gender identity? (mark all that apply)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How would you describe your racial/ethnic background? (mark all that apply)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "How would you describe your sexual orientation? (mark all that apply)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you identify as transgender?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, or other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), and learning?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you a veteran or active member of the United States Armed Forces?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Gender",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Are you Hispanic/Latino?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-questions.json",
+    "question": "Veteran Status",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": null
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Where are you currently located? (city, state / country)",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "location.current"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Disability status (voluntary)",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "I have a disability",
+      "No",
+      "I do not have a disability",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.disability"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having orig",
+    "control": "combobox",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Veteran Status",
+    "control": "combobox",
+    "options": [
+      "I identify as one or more of the classifications of protected veteran listed above",
+      "I am not a protected veteran",
+      "I decline to self-identify for protected veteran status"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you now or will you in the future require sponsorship or other employer support to secure or maintain authorization to work in the United States? [“Other em",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you authorized to work lawfully in the United States for Dandy? This job has application limitsPlease note that cand",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Will you now or in the future require visa sponsorship for employment?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Gender (voluntary)",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Race / ethnicity (voluntary)",
+    "control": "combobox",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "How would you describe your gender identity? (mark all that apply)",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, or other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), and learning?",
+    "control": "combobox",
+    "options": [
+      "Yes, I have a disability",
+      "No, I do not have a disability",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.disability"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you a veteran or active member of the United States Armed Forces?",
+    "control": "combobox",
+    "options": [
+      "I am not a protected veteran",
+      "I identify as a protected veteran",
+      "I am a veteran but not a protected veteran",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.veteran"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Gender",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Non-binary",
+      "Prefer to self-describe",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Please identify your race",
+    "control": "combobox",
+    "options": [
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or more races",
+      "Prefer not to say"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Will you now or in the future require Tebra to commence (“sponsor”) an immigration case in order to employ you (for example, H-1B or other employment-based immigration case)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you legally authorized to work in the country where this role is located? This job has application limitsPlease Note",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located? This job has a",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you legally authorized to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Will you now or in the future require visa sponsorship to work in the country where this role is located?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you legally authorized to work in the United States?",
+    "control": "combobox",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Race",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "If hired, can you produce acceptable evidence of your identity and authorization to work in the country where this position is located?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "If hired, will you require immigration assistance or employer sponsorship from Nebius to begin employment or at any time in the future to continue working lawfully in the country where this position is located?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you legally authorized to work in the country you are based in?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Will you now or in the future need an employer to sponsor you for a work visa (e.g., H-1B, etc) in the country where you will be working?",
+    "control": "combobox",
+    "options": [
+      "Yes, I will need sponsorship for a work visa.",
+      "No, I will not need sponsorship for a work visa."
+    ],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Input gender",
+    "control": "combobox",
+    "options": [
+      "Male",
+      "Female",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.gender"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "- A person of Cuban, Mexican, Puerto Rican, South or Central American, or other Spanish culture or origin regardless of race.White (Not ) - A person having origins in any of the original peoples of Eu",
+    "control": "combobox",
+    "options": [
+      "Hispanic or Latino",
+      "White (Not Hispanic or Latino)",
+      "Black or African American (Not Hispanic or Latino)",
+      "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)",
+      "Asian (Not Hispanic or Latino)",
+      "American Indian or Alaska Native (Not Hispanic or Latino)",
+      "Two or More Races (Not Hispanic or Latino)",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "legal": false,
+    "name": "eeo.race_ethnicity"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Do you currently or will you in the future require employer sponsored work authorization in that location?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "sponsorship.US"
+  },
+  {
+    "source": "scraped-wordings.json",
+    "question": "Are you authorized to work lawfully in the United States for Tebra?",
+    "control": "text",
+    "options": [],
+    "required": false,
+    "legal": false,
+    "name": "work_authorization.US"
+  }
+]
