@@ -39,7 +39,10 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         {
             SeedCatalogWordings();
             SeedScrapedForms();
+            SeedPrivacyConsentAnswers();
             CloseStaleReviews();
+            var regrouped = RegroupPatterns();
+            if (regrouped) TrainIfNeeded(true);
             var model = ActiveModel();
             var scraped = FormScrape.Load();
             return new
@@ -52,6 +55,10 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                 modelVersion = model?["version"].AsString(),
                 tierAUnlocked = model?["tierAUnlocked"].AsBool() ?? false,
                 trainedRecords = model?["records"].AsInt() ?? 0,
+                trainTop1 = model?["reranker"]?["trainTop1"].AsNumber(),
+                heldOutTop1 = model?["reranker"]?["heldOutTop1"].AsNumber(),
+                heldOutAnswerable = model?["reranker"]?["heldOutAnswerable"].AsInt() ?? 0,
+                lastTrainActivated = Db.MetaGet("applymind.lastTrainActivated") == "1",
                 backupAt = Db.MetaGet("applymind.backupAt"),
                 scrapedFields = scraped.Count,
                 scrapedSources = scraped.Select(f => f.Source).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
@@ -85,14 +92,25 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         {
             SeedCatalogWordings();
             SeedScrapedForms();
+            SeedPrivacyConsentAnswers();
             RefreshNormalizedQuestions();
             CloseStaleReviews();
             query["context"] = ContextFromQuery(query);
             AttachScrapedOptions(query);
-            var found = FitFoundAnswer(query, FindUnlocked(query));
-            if (!string.IsNullOrWhiteSpace(found)) return found;
-            return FitFoundAnswer(query, MatchUnlocked(query));
+            RegroupPatterns();
+            return AnswerUnlocked(query);
         }
+    }
+
+    private string? AnswerUnlocked(JsonObject query)
+    {
+        var question = query["question"].AsString() ?? "";
+        if (IsProfileContactQuestion(question) || AsksForWorkAuthStatus(question) || AsksForWorkAuthYesNo(question) || AsksForSponsorship(question))
+        {
+            var identity = FitFoundAnswer(query, FindUnlocked(query));
+            if (!string.IsNullOrWhiteSpace(identity)) return identity;
+        }
+        return FitFoundAnswer(query, MatchUnlocked(query)) ?? FitFoundAnswer(query, FindUnlocked(query));
     }
 
     public bool IsFitAnswer(JsonObject query, string? answer)
@@ -109,8 +127,17 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
     {
         lock (_gate)
         {
+            RegroupPatterns();
             var trained = TrainIfNeeded(true);
-            return new { trained = trained.Ran, version = trained.Model?["version"].AsString(), records = trained.Model?["records"].AsInt() ?? 0 };
+            return new
+            {
+                trained = trained.Ran,
+                activated = trained.Activated,
+                version = trained.Model?["version"].AsString(),
+                records = trained.Model?["records"].AsInt() ?? 0,
+                patterns = trained.Model?["patterns"].AsInt() ?? 0,
+                heldOutTop1 = trained.Model?["reranker"]?["heldOutTop1"].AsNumber(),
+            };
         }
     }
 
@@ -120,6 +147,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         {
             SeedCatalogWordings();
             SeedScrapedForms();
+            SeedPrivacyConsentAnswers();
             var settings = Db.KvGetNode(Paths.SettingsKey) as JsonObject;
             var learnDemographics = settings?["learnDemographics"].AsBool() != false;
             var items = new JsonArray();
@@ -131,7 +159,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                 var control = ControlOf(field["control"].AsString());
                 var sensitive = field["sensitive"].AsString() ?? "";
                 if (question.Length == 0 || answer.Length == 0 || IsBlankValue(answer)) continue;
-                if (control == "file" || sensitive == "legal_consent" || FormScrape.IsLegal(question, Strings(field["options"]))) continue;
+                if (control == "file" || ((sensitive == "legal_consent" || FormScrape.IsLegal(question, Strings(field["options"]), field["context"].AsString())) && !FormScrape.IsPrivacyConsent(question, field["context"].AsString()))) continue;
                 if (SkipLearnLabel(question)) continue;
                 var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question);
                 var factKey = field["factKey"].AsString() ?? (catalog is null ? null : Plan.FactKeyForCatalog(catalog.Id));
@@ -144,7 +172,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                     ["question"] = question,
                     ["answer"] = answer,
                     ["control"] = control,
-                    ["category"] = catalog?.Id ?? (sensitive.Length > 0 ? sensitive : "general"),
+                    ["category"] = catalog?.Id ?? (FormScrape.IsPrivacyConsent(question, field["context"].AsString()) ? "privacy_consent" : sensitive.Length > 0 ? sensitive : "general"),
                     ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
                     ["longForm"] = control == "textarea" || answer.Length > 280,
                     ["factKey"] = factKey,
@@ -153,8 +181,17 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             }
             if (items.Count == 0) return new { learned = 0, trained = false };
             var learned = LearnSuccessfulUnlocked(items);
+            RegroupPatterns();
             var trained = TrainIfNeeded(true);
-            return new { learned, trained = trained.Ran, version = trained.Model?["version"].AsString() };
+            return new
+            {
+                learned,
+                trained = trained.Ran,
+                activated = trained.Activated,
+                version = trained.Model?["version"].AsString(),
+                patterns = trained.Model?["patterns"].AsInt() ?? 0,
+                heldOutTop1 = trained.Model?["reranker"]?["heldOutTop1"].AsNumber(),
+            };
         }
     }
 
@@ -301,17 +338,18 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                     else if (type == "long_form") control = "textarea";
                 }
                 var existing = Db.Query("SELECT answer_blob, deleted_at FROM applymind_records WHERE id = $id", ("$id", id)).FirstOrDefault();
-                UpsertPattern(id, category, normalized, now);
+                var patternId = PatternIdFor(question, category, type);
+                UpsertPattern(patternId, category, normalized, now);
                 if (existing is null)
                 {
-                    InsertRecord(new RecordRow(id, null, id, question, normalized, category, type, JsonUtil.Stringify(options), "accepted", Autofill, GeneralContext, null, now, null, blob, control), now);
+                    InsertRecord(new RecordRow(id, null, patternId, question, normalized, category, type, JsonUtil.Stringify(options), "accepted", Autofill, GeneralContext, null, now, null, blob, control), now);
                 }
                 else
                 {
                     if (existing["deleted_at"] is null && Crypto.OpenJson<string>(key, Text(existing, "answer_blob")).Trim() == answer) continue;
-                    Db.Exec(@"UPDATE applymind_records SET original_question = $q, normalized_question = $n, category = $c, question_type = $qt, control = $ctl,
+                    Db.Exec(@"UPDATE applymind_records SET pattern_id = $pat, original_question = $q, normalized_question = $n, category = $c, question_type = $qt, control = $ctl,
                         options_json = $o, status = 'accepted', provenance_json = $p, answer_blob = $b, deleted_at = NULL, updated_at = $t WHERE id = $id",
-                        ("$q", question), ("$n", normalized), ("$c", category), ("$qt", type), ("$ctl", control), ("$o", JsonUtil.Stringify(options)), ("$p", Autofill), ("$b", blob), ("$t", now), ("$id", id));
+                        ("$pat", patternId), ("$q", question), ("$n", normalized), ("$c", category), ("$qt", type), ("$ctl", control), ("$o", JsonUtil.Stringify(options)), ("$p", Autofill), ("$b", blob), ("$t", now), ("$id", id));
                 }
                 AddHistory(id, now, "accepted", "accepted", blob);
                 n++;
@@ -376,7 +414,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         var question = query["question"].AsString() ?? "";
         var normalized = Questions.Canonicalize(question).Trim();
         if (normalized.Length == 0 || BlockedQuestions().Contains(normalized)) return null;
-        if (FormScrape.IsLegal(question, Strings(query["options"]))) return null;
+        if (FormScrape.IsLegal(question, Strings(query["options"]), query["fieldContext"].AsString()) && !FormScrape.IsPrivacyConsent(question, query["fieldContext"].AsString())) return null;
         var key = Dek();
         var live = query["context"] as JsonObject;
         var control = query["control"].AsString() ?? "text";
@@ -422,10 +460,40 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             if (!string.IsNullOrEmpty(mappedCatalog)) return mappedCatalog;
         }
 
+        var patterned = PatternAnswer(question, control, options, live, key);
+        if (!string.IsNullOrWhiteSpace(patterned)) return patterned;
+
         var longForm = LongFormAnswer(question, live, key);
         if (!string.IsNullOrWhiteSpace(longForm)) return longForm;
         if (AsksForWorkAuthStatus(question)) return null;
         return SimilarAnswer(question, control, options, live, key);
+    }
+
+    private string? PatternAnswer(string question, string control, string[] options, JsonObject? live, byte[] key)
+    {
+        var type = Questions.QuestionTypeOf(Catalog.MatchPattern(question)?.Id ?? "general", control, "", options, question);
+        var patternId = PatternIdFor(question, Catalog.MatchPattern(question)?.Id ?? "general", type);
+        var answers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var status in new[] { "verified", "accepted" })
+        {
+            answers.Clear();
+            foreach (var r in Db.Query("SELECT answer_blob, context_json FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND pattern_id = $p AND question_type != 'long_form'", ("$s", status), ("$p", patternId)))
+            {
+                var context = ContextOf(r["context_json"]);
+                if (!Questions.ContextsCompatible(context["scope"].AsString() ?? "general", context["platform"].AsString(), context["jobTitle"].AsString(),
+                        live?["scope"].AsString(), live?["platform"].AsString(), live?["jobTitle"].AsString())) continue;
+                var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
+                if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) continue;
+                if (answer.Length > 0) answers.Add(answer);
+            }
+            if (answers.Count == 1)
+            {
+                var mapped = Questions.UnambiguousControlValue(control, options, answers.First());
+                if (!string.IsNullOrEmpty(mapped)) return mapped;
+            }
+            if (answers.Count > 1) return null;
+        }
+        return null;
     }
 
     private string? LongFormAnswer(string question, JsonObject? live, byte[] key)
@@ -465,8 +533,9 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
     private string? SimilarAnswer(string question, string control, string[] options, JsonObject? live, byte[] key)
     {
         var model = ActiveModel();
-        var query = new TrainingRecord("query", "query", Catalog.MatchLoose(question)?.Id ?? "general",
-            Questions.QuestionTypeOf("general", control, "", options, question), Questions.Canonicalize(question), question);
+        var category = Catalog.MatchLoose(question)?.Id ?? "general";
+        var type = Questions.QuestionTypeOf(category, control, "", options, question);
+        var query = new TrainingRecord("query", PatternIdFor(question, category, type), category, type, Questions.Canonicalize(question), question);
         string? bestAnswer = null;
         var bestScore = 0d;
         string? secondAnswer = null;
@@ -476,15 +545,16 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             foreach (var r in Db.Query("SELECT id, pattern_id, category, question_type, normalized_question, original_question, answer_blob, context_json FROM applymind_records WHERE deleted_at IS NULL AND status = $s AND question_type != 'long_form'", ("$s", status)))
             {
                 var original = Text(r, "original_question");
-                if (!CompatibleQuestions(question, original)) continue;
+                var candidate = new TrainingRecord(Text(r, "id"), Text(r, "pattern_id"), Text(r, "category"), Text(r, "question_type"), Text(r, "normalized_question"), original);
+                var similarity = Questions.QuestionSimilarity(question, original);
+                var samePattern = candidate.PatternId == query.PatternId;
+                var rank = Train.ScorePair(model, query, candidate);
+                if (!samePattern && rank < 0.62 && !CompatibleQuestions(question, original)) continue;
                 var context = ContextOf(r["context_json"]);
                 if (!Questions.ContextsCompatible(context["scope"].AsString() ?? "general", context["platform"].AsString(), context["jobTitle"].AsString(),
                         live?["scope"].AsString(), live?["platform"].AsString(), live?["jobTitle"].AsString())) continue;
-                var candidate = new TrainingRecord(Text(r, "id"), Text(r, "pattern_id"), Text(r, "category"), Text(r, "question_type"), Text(r, "normalized_question"), original);
-                var similarity = Questions.QuestionSimilarity(question, original);
-                if (similarity < 0.72) continue;
-                var rank = Train.ScorePair(model, query, candidate);
-                var score = similarity * 0.7 + rank * 0.3;
+                if (!samePattern && rank < 0.55 && similarity < 0.62) continue;
+                var score = samePattern ? Math.Max(rank, 0.92) : rank;
                 var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
                 if (answer.Length == 0) continue;
                 if (bestAnswer is null || score > bestScore)
@@ -517,8 +587,8 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         if (queryWords.Count == 0 || candidateWords.Count == 0) return false;
         var extra = queryWords.Count(w => !candidateWords.Contains(w));
         var similarity = Questions.QuestionSimilarity(query, candidate);
-        if (extra >= 2 && similarity < 0.9) return false;
-        return similarity >= 0.72 || extra == 0;
+        if (extra >= 3 && similarity < 0.7) return false;
+        return similarity >= 0.45 || extra == 0;
     }
 
     private (JsonArray Items, int Applications) CollectResumeReadyAnswers(string? jobKey)
@@ -550,7 +620,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                 var control = ControlOf(field["control"].AsString());
                 var sensitive = field["sensitive"].AsString() ?? "";
                 if (question.Length == 0 || answer.Length == 0 || IsBlankValue(answer)) continue;
-                if (control == "file" || sensitive == "legal_consent" || FormScrape.IsLegal(question, Strings(field["options"]))) continue;
+                if (control == "file" || ((sensitive == "legal_consent" || FormScrape.IsLegal(question, Strings(field["options"]), field["context"].AsString())) && !FormScrape.IsPrivacyConsent(question, field["context"].AsString()))) continue;
                 if (SkipLearnLabel(question)) continue;
                 if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) continue;
                 var fitQuery = new JsonObject
@@ -635,11 +705,12 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             var options = Strings(item["options"]);
             var control = ControlOf(item["control"].AsString());
             var type = Questions.QuestionTypeOf(category, control, answer, options, question);
+            var patternId = PatternIdFor(question, category, type);
             if (existing is null)
             {
                 var id = idHint;
-                UpsertPattern(id, category, normalized, now);
-                InsertRecord(new RecordRow(id, null, id, question, normalized, category, type, JsonUtil.Stringify(options), "verified", UserEntered, GeneralContext, null, now, null, blob, control), now);
+                UpsertPattern(patternId, category, normalized, now);
+                InsertRecord(new RecordRow(id, null, patternId, question, normalized, category, type, JsonUtil.Stringify(options), "verified", UserEntered, GeneralContext, null, now, null, blob, control), now);
                 AddHistory(id, now, "verified", "verified", blob);
                 n++;
             }
@@ -651,9 +722,9 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                     && Text(existing, "status") == "verified"
                     && string.Equals(previous, answer, StringComparison.Ordinal);
                 if (same) continue;
-                Db.Exec(@"UPDATE applymind_records SET original_question = $q, category = $c, question_type = $qt, control = $ctl, options_json = $o,
+                Db.Exec(@"UPDATE applymind_records SET pattern_id = $pat, original_question = $q, category = $c, question_type = $qt, control = $ctl, options_json = $o,
                     status = 'verified', provenance_json = $p, answer_blob = $b, confirmed_at = $t, updated_at = $t, deleted_at = NULL WHERE id = $id",
-                    ("$q", question), ("$c", category), ("$qt", type), ("$ctl", control), ("$o", JsonUtil.Stringify(options)), ("$p", UserEntered), ("$b", blob), ("$t", now), ("$id", id));
+                    ("$pat", patternId), ("$q", question), ("$c", category), ("$qt", type), ("$ctl", control), ("$o", JsonUtil.Stringify(options)), ("$p", UserEntered), ("$b", blob), ("$t", now), ("$id", id));
                 if (!string.Equals(previous, answer, StringComparison.Ordinal) || Text(existing, "status") != "verified")
                     AddHistory(id, now, "verified", "verified", blob);
                 n++;
@@ -722,10 +793,11 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         var category = CategoryOf(item);
         var blob = Crypto.SealJson(key, answer);
         var existing = Db.Query("SELECT answer_blob, deleted_at, status FROM applymind_records WHERE id = $id", ("$id", id)).FirstOrDefault();
-        UpsertPattern(id, category, normalized, now);
+        var patternId = PatternIdFor(question, category, "long_form");
+        UpsertPattern(patternId, category, normalized, now);
         if (existing is null)
         {
-            InsertRecord(new RecordRow(id, null, id, question, normalized, category, "long_form", JsonUtil.Stringify(Strings(item["options"])), status,
+            InsertRecord(new RecordRow(id, null, patternId, question, normalized, category, "long_form", JsonUtil.Stringify(Strings(item["options"])), status,
                 status == "accepted" ? Autofill : UserEntered, JobContext(platform, jobTitle, company), platform, now, null, blob, ControlOf(item["control"].AsString() ?? "textarea")), now);
             AddHistory(id, now, status == "accepted" ? "accepted" : "created", status, blob);
             return true;
@@ -817,7 +889,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                     Db.Exec("INSERT INTO applymind_fact_wordings(fact_key, normalized_question) VALUES ($f, $n) ON CONFLICT(fact_key, normalized_question) DO NOTHING",
                         ("$f", factKey), ("$n", wording));
             }
-            if (field.Legal || FormScrape.IsLegal(field.Question, field.Options)) continue;
+            if ((field.Legal || FormScrape.IsLegal(field.Question, field.Options)) && !FormScrape.IsPrivacyConsent(field.Question)) continue;
             var exact = FindSavedAnswerExact(field.Question, Dek());
             var answer = exact ?? (catalog is null ? null : FindSavedAnswer(catalog.Prompt));
             if (string.IsNullOrWhiteSpace(answer)) continue;
@@ -872,7 +944,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             var answer = Crypto.OpenJson<string>(key, Text(r, "answer_blob")).Trim();
             var mapped = Questions.UnambiguousControlValue(field.Control, field.Options, answer);
             var choice = field.Control is "combobox" or "select" or "checkbox" or "radio";
-            var bad = (field.Legal || FormScrape.IsLegal(field.Question, field.Options))
+            var bad = ((field.Legal || FormScrape.IsLegal(field.Question, field.Options)) && !FormScrape.IsPrivacyConsent(field.Question))
                 || (choice && field.Options.Length > 0 && (string.IsNullOrWhiteSpace(mapped) || !field.Options.Contains(mapped, StringComparer.OrdinalIgnoreCase)))
                 || (Text(r, "original_question").Contains("reside in the location specified", StringComparison.OrdinalIgnoreCase)
                     && answer is not ("Yes" or "No" or "yes" or "no"));
@@ -969,6 +1041,41 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                 Db.Exec("INSERT INTO applymind_fact_wordings(fact_key, normalized_question) VALUES ($f, $n) ON CONFLICT(fact_key, normalized_question) DO NOTHING",
                     ("$f", factKey), ("$n", normalized));
             }
+        }
+    }
+
+    private void SeedPrivacyConsentAnswers()
+    {
+        var key = Dek();
+        var items = new JsonArray();
+        foreach (var question in new[]
+        {
+            "I agree to the privacy policy / data processing terms",
+            "I agree that the company may store my data and contact me",
+            "By submitting my personal data and CV, I agree that the company may store my data and contact me",
+            "By submitting my personal data and CV, I agree that Infobip may store my data and contact me",
+            "I agree that Infobip may store my data and contact me",
+            "I agree to the privacy notice",
+            "I agree to the privacy policy",
+            "I have read and accept the Privacy and Cookie Notice",
+            "I have read and accept the terms of the Privacy and Cookie Notice",
+        })
+        {
+            if (!string.IsNullOrWhiteSpace(FindSavedAnswerExact(question, key))) continue;
+            items.Add(new JsonObject
+            {
+                ["question"] = question,
+                ["answer"] = "checked",
+                ["control"] = "checkbox",
+                ["category"] = "privacy_consent",
+                ["options"] = new JsonArray(),
+            });
+        }
+        if (items.Count == 0) return;
+        if (AcceptFills(items.OfType<JsonObject>(), JsonUtil.Now()) > 0)
+        {
+            RegroupPatterns();
+            TrainIfNeeded(true);
         }
     }
 
@@ -1173,8 +1280,9 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         {
             var id = "pc_" + Sha(normalized)[..24];
             var blob = Crypto.SealJson(key, answer);
-            UpsertPattern(id, "general", normalized, now);
-            InsertRecord(new RecordRow(id, null, id, question, normalized, "general", "short_text", "[]", "verified", UserEntered, GeneralContext, null, now, null, blob), now);
+            var patternId = PatternIdFor(question, "general", "short_text");
+            UpsertPattern(patternId, "general", normalized, now);
+            InsertRecord(new RecordRow(id, null, patternId, question, normalized, "general", "short_text", "[]", "verified", UserEntered, GeneralContext, null, now, null, blob), now);
             AddHistory(id, now, "created", "verified", blob);
             changed = true;
         }
@@ -1406,15 +1514,15 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
     public sealed record PreparedImport(ImportReport Report, Action Write, Action Retrain);
 
 
-    private (JsonObject? Model, bool Ran) TrainIfNeeded(bool changed)
+    private (JsonObject? Model, bool Ran, bool Activated) TrainIfNeeded(bool changed)
     {
+        var regrouped = RegroupPatterns();
         var current = ActiveModel();
-        if (!changed && current != null) return (current, false);
-        var key = Dek();
+        if (!changed && !regrouped && current != null) return (current, false, false);
         var records = Db.Query(@"SELECT id, pattern_id, category, question_type, normalized_question, original_question
             FROM applymind_records WHERE deleted_at IS NULL AND status IN ('verified', 'accepted')").Select(r => new TrainingRecord(
             Text(r, "id"), Text(r, "pattern_id"), Text(r, "category"), Text(r, "question_type"), Text(r, "normalized_question"), Text(r, "original_question"))).ToList();
-        if (records.Count == 0) return (current, false);
+        if (records.Count == 0) return (current, false, false);
         var bundle = Train.TrainFromRecords(records, JsonUtil.Now(), current?["version"].AsString());
         var activate = Train.ShouldActivate(current, bundle);
         Db.InTransaction(() =>
@@ -1428,7 +1536,78 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                 ("$p", bundle["patterns"].AsInt()), ("$h", bundle["heldOutPatterns"].AsInt()), ("$u", bundle["tierAUnlocked"].AsBool() == true ? 1 : 0), ("$a", bundle.ToJson()));
             return 0;
         });
-        return (activate ? bundle : current, true);
+        Db.MetaSet("applymind.lastTrainActivated", activate ? "1" : "0");
+        if (activate && bundle["version"].AsString() is { } version) Db.MetaSet("applymind.trainedVersion", version);
+        return (activate ? bundle : current, true, activate);
+    }
+
+    private string PatternIdFor(string question, string category, string questionType)
+    {
+        var rows = Db.Query("SELECT id, pattern_id, category, question_type, normalized_question, original_question FROM applymind_records WHERE deleted_at IS NULL");
+        var existing = rows.Select(r => (Text(r, "pattern_id"), Text(r, "category"), Text(r, "original_question")));
+        var resolved = Patterns.Resolve(question, category, questionType, existing);
+        if (resolved.StartsWith("catalog:", StringComparison.Ordinal) || resolved.StartsWith("long:", StringComparison.Ordinal)) return resolved;
+        if (rows.Any(r => Text(r, "pattern_id") == resolved)) return resolved;
+        return RankedPattern(question, category, questionType, rows) ?? resolved;
+    }
+
+    private string? RankedPattern(string question, string category, string questionType, List<Dictionary<string, object?>> rows)
+    {
+        if (Patterns.FamilyWordCount(question) <= 1) return null;
+        var model = ActiveModel();
+        var query = new TrainingRecord("query", "query", category, questionType, Questions.Canonicalize(question), question);
+        TrainingRecord? best = null;
+        var bestScore = 0d;
+        foreach (var row in rows)
+        {
+            if (Text(row, "question_type") == "long_form") continue;
+            var original = Text(row, "original_question");
+            if (Patterns.FamilyWordCount(original) <= 1) continue;
+            var candidate = new TrainingRecord(Text(row, "id"), Text(row, "pattern_id"), Text(row, "category"), Text(row, "question_type"), Text(row, "normalized_question"), original);
+            var score = Train.ScorePair(model, query, candidate);
+            if (score < 0.62 && !CompatibleQuestions(question, original) && !Patterns.SameQuestion(question, original)) continue;
+            if (best is null || score > bestScore)
+            {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        return best != null && bestScore >= 0.55 ? best.PatternId : null;
+    }
+
+    private bool RegroupPatterns()
+    {
+        var rows = Db.Query("SELECT id, category, original_question, normalized_question, question_type, pattern_id FROM applymind_records WHERE deleted_at IS NULL");
+        if (rows.Count == 0) return false;
+        var assigned = Patterns.Assign(rows.Select(r => new Patterns.Item(
+            Text(r, "id"), Text(r, "category"), Text(r, "original_question"), Text(r, "normalized_question"), Text(r, "question_type"))).ToList());
+        var members = rows.GroupBy(r => Text(r, "pattern_id"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var now = JsonUtil.Now();
+        var changed = false;
+        foreach (var row in rows)
+        {
+            var id = Text(row, "id");
+            if (!assigned.TryGetValue(id, out var patternId)) continue;
+            var previous = Text(row, "pattern_id");
+            var assignedAlone = assigned.Count(kv => kv.Value == patternId) <= 1;
+            if (assignedAlone
+                && !patternId.StartsWith("catalog:", StringComparison.Ordinal) && !patternId.StartsWith("long:", StringComparison.Ordinal)
+                && members.TryGetValue(previous, out var group) && group.Count > 1
+                && group.Any(other => Text(other, "id") != id && Patterns.SameQuestion(Text(row, "original_question"), Text(other, "original_question"))))
+                patternId = previous;
+            else if (assignedAlone
+                && !patternId.StartsWith("catalog:", StringComparison.Ordinal) && !patternId.StartsWith("long:", StringComparison.Ordinal)
+                && members.TryGetValue(previous, out group) && group.Count > 1
+                && Patterns.FamilyWordCount(Text(row, "original_question")) > 1
+                && RankedPattern(Text(row, "original_question"), Text(row, "category"), Text(row, "question_type"), rows.Where(r => Text(r, "id") != id).ToList()) == previous)
+                patternId = previous;
+            if (patternId == previous) continue;
+            Db.Exec("UPDATE applymind_records SET pattern_id = $p, updated_at = $t WHERE id = $id", ("$p", patternId), ("$t", now), ("$id", id));
+            UpsertPattern(patternId, Text(row, "category"), Text(row, "normalized_question"), now);
+            changed = true;
+        }
+        if (changed) Db.MetaSet("applymind.patternsGrouped", "3");
+        return changed;
     }
 
     private JsonObject? ActiveModel() =>

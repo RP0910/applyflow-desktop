@@ -16,6 +16,18 @@ internal static class FormScrape
     private static readonly Regex LegalText = new(
         @"privacy policy|acknowledge|responsible use policy|i confirm i have read|by checking this box|consent to (processing|collecting|retaining)|arbitration|demographic (data|consent)|process(?:es)? data in accordance|retain(?:ing)? your data",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex PrivacyConsentText = new(
+        @"store my data|may store|personal data and cv|personal data|consent to (?:the )?(?:processing|collecting|retaining|storing)|privacy.{0,24}(?:policy|notice|consent)|cookie (?:policy|notice)|\bgdpr\b|data processing|process(?:es)? (?:my |your )?data|retain(?:ing)? (?:your|my) data|data retention|may store my data and contact me|may contact me|processing of (?:my |your )?personal data|consent to store|i have read and (?:accept|agree|consent).{0,80}(?:privacy|cookie|personal data)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ShortConsentLabel = new(
+        @"^(i agree|i consent|agree|consent|yes|checked|i have read)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex HardLegalAttestation = new(
+        @"\barbitration\b|e-?sign|\bcertify\b|true and (?:complete|accurate)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex GenericConsentLabel = new(
+        @"terms (?:and|&) conditions|terms of (?:use|service)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly HashSet<string> SkipLabels = new(StringComparer.OrdinalIgnoreCase)
     {
         "attach", "enter manually", "apply", "submit", "back to jobs", "acknowledge",
@@ -266,8 +278,24 @@ internal static class FormScrape
         return null;
     }
 
-    internal static bool IsLegal(string question, IReadOnlyList<string> options) =>
-        LegalText.IsMatch(question) || options.Any(o => o.Equals("Acknowledge", StringComparison.OrdinalIgnoreCase));
+    internal static bool IsPrivacyConsent(string question, string? context = null)
+    {
+        var label = question ?? "";
+        if (HardLegalAttestation.IsMatch(label) && !PrivacyConsentText.IsMatch(label)) return false;
+        if (PrivacyConsentText.IsMatch(label)) return true;
+        var trimmed = label.Trim();
+        if (trimmed.Length == 0) return PrivacyConsentText.IsMatch(context ?? "");
+        var combined = $"{trimmed} {context}";
+        if ((trimmed.Length < 24 || ShortConsentLabel.IsMatch(trimmed) || GenericConsentLabel.IsMatch(trimmed))
+            && PrivacyConsentText.IsMatch(combined)
+            && !HardLegalAttestation.IsMatch(trimmed))
+            return true;
+        return false;
+    }
+
+    internal static bool IsLegal(string question, IReadOnlyList<string> options, string? context = null) =>
+        !IsPrivacyConsent(question, context)
+        && (LegalText.IsMatch(question) || options.Any(o => o.Equals("Acknowledge", StringComparison.OrdinalIgnoreCase)));
 
     internal static string CleanQuestion(string text)
     {

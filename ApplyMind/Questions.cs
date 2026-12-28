@@ -116,6 +116,8 @@ internal static class Questions
         if (v.Length == 0) return null;
         var exact = options.FirstOrDefault(o => o.Trim().ToLowerInvariant() == v);
         if (exact != null) return exact;
+        var unitedStates = MatchUnitedStatesOption(options, value);
+        if (unitedStates != null || IsUnitedStatesQuery(value)) return unitedStates;
         var contains = options.Where(o =>
         {
             var lower = o.Trim().ToLowerInvariant();
@@ -209,6 +211,8 @@ internal static class Questions
         var hits = options.Where(o => string.Equals(o.Trim(), value, StringComparison.OrdinalIgnoreCase)).ToList();
         if (hits.Count == 1) return hits[0];
         if (hits.Count > 1) return null;
+        var unitedStates = MatchUnitedStatesOption(options, value);
+        if (unitedStates != null || IsUnitedStatesQuery(value)) return unitedStates;
         var wanted = OptionFamily(value);
         if (wanted is not null)
         {
@@ -236,7 +240,7 @@ internal static class Questions
             || n.Contains("do not have a disability") || n.Contains("don't have a disability")
             || n.Contains("not a protected veteran") || n.Contains("not a veteran"))
             return "no";
-        if (n is "yes" or "y" || n.StartsWith("yes,") || n.StartsWith("yes ")
+        if (n is "checked" or "check" or "i agree" or "agree" or "yes" or "y" || n.StartsWith("yes,") || n.StartsWith("yes ")
             || (n.Contains("have a disability") && !n.Contains("do not") && !n.Contains("don't"))
             || (n.Contains("protected veteran") && !n.Contains("not a protected veteran")))
             return "yes";
@@ -255,5 +259,31 @@ internal static class Questions
         var v = answer.Trim().ToLowerInvariant();
         if (o.Length == 0 || v.Length == 0) return false;
         return o == v || o.StartsWith(v + " ") || o.StartsWith(v + ".") || o.StartsWith(v + "(") || o.StartsWith(v + " (") || o.StartsWith(v + ",") || o.StartsWith(v + "/") || o.StartsWith(v + "-");
+    }
+
+    private static readonly Regex UnitedStatesQuery = new(@"^(us|usa|u\.s\.a?\.?|united states(?: of america)?(?:\s*\+\s*1)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex UnitedStatesTerritory = new(@"\b(minor outlying islands|virgin islands)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex UnitedStatesOption = new(@"^(the\s+)?(united states(?: of america)?|usa|u\.s\.a?\.?|us)(?:\s*\+\s*1)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    public static bool IsUnitedStatesCountry(string value) => IsUnitedStatesQuery(value) || IsUnitedStatesOption(value);
+
+    public static bool IsUnitedStatesTerritory(string option) => UnitedStatesTerritory.IsMatch(option);
+
+    private static bool IsUnitedStatesQuery(string value) => UnitedStatesQuery.IsMatch(value.Trim());
+
+    private static bool IsUnitedStatesOption(string option)
+    {
+        var text = option.Trim();
+        return text.Length > 0 && !IsUnitedStatesTerritory(text) && UnitedStatesOption.IsMatch(text);
+    }
+
+    private static string? MatchUnitedStatesOption(IReadOnlyList<string> options, string value)
+    {
+        if (!IsUnitedStatesQuery(value)) return null;
+        var hits = options.Where(IsUnitedStatesOption).ToList();
+        if (hits.Count == 0) return null;
+        return hits.FirstOrDefault(o => o.Trim().Equals("United States", StringComparison.OrdinalIgnoreCase))
+            ?? hits.FirstOrDefault(o => o.Trim().Contains("United States of America", StringComparison.OrdinalIgnoreCase))
+            ?? hits.OrderBy(o => o.Trim().Length).First();
     }
 }

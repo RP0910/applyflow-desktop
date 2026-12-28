@@ -529,7 +529,9 @@ internal sealed class Runner(
                     if (node is not JsonObject field) continue;
                     var current = (field["currentValue"].AsString() ?? "").Trim();
                     var query = FieldQuery(field);
-                    if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
+                    var privacyFilled = ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(field["label"].AsString() ?? "", field["context"].AsString())
+                        && !IsBlankValue(current) && mind.IsFitAnswer(query, current);
+                    if (!privacyFilled && (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current)))) continue;
                     var copy = field.DeepClone()!.AsObject();
                     if (_currentKey is { Length: > 0 }) copy["jobKey"] = _currentKey;
                     blanks.Add(copy);
@@ -558,7 +560,7 @@ internal sealed class Runner(
                 var current = (field["currentValue"].AsString() ?? "").Trim();
                 var sensitive = field["sensitive"].AsString() ?? "";
                 if (control is "file" || label.Length == 0) continue;
-                if (sensitive == "legal_consent") continue;
+                if (sensitive == "legal_consent" && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString())) continue;
                 var query = FieldQuery(field);
                 if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
                 var answer = mind.Exact(query);
@@ -671,7 +673,7 @@ internal sealed class Runner(
                 var required = field["required"].AsBool() == true;
                 var sensitive = field["sensitive"].AsString() ?? "";
                 var label = (field["label"].AsString() ?? "").Trim();
-                if (sensitive == "legal_consent")
+                if (sensitive == "legal_consent" && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString()))
                 {
                     legal = true;
                     continue;
@@ -690,6 +692,7 @@ internal sealed class Runner(
         ["control"] = field["control"].AsString() ?? "text",
         ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
         ["sensitive"] = field["sensitive"].AsString() ?? "",
+        ["fieldContext"] = field["context"].AsString() ?? "",
         ["jobKey"] = _currentKey,
     };
 

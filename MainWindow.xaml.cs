@@ -78,6 +78,7 @@ public partial class MainWindow : Window
             RequireAsset(Path.Combine(Paths.AssetsDir, "auto-apply.js"), "The Auto Apply screen helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "gpt-connect.js"), "The GPTs screen helper is missing from the C# build output.");
             RequireAsset(Path.Combine(Paths.AssetsDir, "cv-prompt.js"), "The CV prompt screen helper is missing from the C# build output.");
+            RequireAsset(Path.Combine(Paths.AssetsDir, "applymind-status.js"), "The ApplyMind status helper is missing from the C# build output.");
             Directory.CreateDirectory(Paths.DataDir);
             _store = new Store(Path.Combine(Paths.DataDir, "applyflow.sqlite"));
             _mind = new ApplyMind.Service(() => Db, Path.Combine(Paths.DataDir, "applymind.key"));
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
             var synced = _mind.SyncFromProfile(Db.GetProfileObject(), ProfileSync.Preserve, Backup);
             _mind.FindAndTrainResumeReady();
             _mind.LearnFromResumeReadyApplications();
+            _mind.TrainNow();
             return new KnowledgeStart(held, synced, null);
         }
         catch (Exception e)
@@ -184,6 +186,7 @@ public partial class MainWindow : Window
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "auto-apply.js")));
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "gpt-connect.js")));
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "cv-prompt.js")));
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Paths.AssetsDir, "applymind-status.js")));
         core.SetVirtualHostNameToFolderMapping(new Uri(UiOrigin).Host, Paths.RendererDir, CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += OnUiMessage;
         new AnthropicProxy(core, UiOrigin, bytes => _cvPrompt?.ApplyApi(bytes) ?? bytes).Attach();

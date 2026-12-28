@@ -16,9 +16,11 @@ internal sealed partial class Service
         {
             SeedCatalogWordings();
             SeedScrapedForms();
+            SeedPrivacyConsentAnswers();
             RefreshNormalizedQuestions();
             CloseStaleReviews();
             CleanupUnfitFoundAnswers();
+            RegroupPatterns();
             var found = new JsonArray();
             var changed = false;
             foreach (var node in fields)
@@ -27,7 +29,7 @@ internal sealed partial class Service
                 var query = QueryFromField(field, context);
                 query["context"] = ContextFromQuery(query);
                 AttachScrapedOptions(query);
-                var answer = FitFoundAnswer(query, FindUnlocked(query)) ?? FitFoundAnswer(query, MatchUnlocked(query));
+                var answer = AnswerUnlocked(query);
                 if (string.IsNullOrWhiteSpace(answer)) continue;
                 changed |= TrainFoundUnlocked(query, answer);
                 found.Add(new JsonObject
@@ -48,9 +50,11 @@ internal sealed partial class Service
         {
             SeedCatalogWordings();
             SeedScrapedForms();
+            SeedPrivacyConsentAnswers();
             RefreshNormalizedQuestions();
             CloseStaleReviews();
             CleanupUnfitFoundAnswers();
+            RegroupPatterns();
             var fields = new JsonArray();
             var applications = 0;
             foreach (var row in Db.Query("SELECT job_key FROM applications WHERE stage IN ('Resume Ready', 'Ready to Apply')"))
@@ -102,7 +106,7 @@ internal sealed partial class Service
             var query = QueryFromField(field, context);
             query["context"] = ContextFromQuery(query);
             AttachScrapedOptions(query);
-            var answer = FitFoundAnswer(query, FindUnlocked(query)) ?? FitFoundAnswer(query, MatchUnlocked(query));
+            var answer = AnswerUnlocked(query);
             if (string.IsNullOrWhiteSpace(answer)) continue;
             if (TrainFoundUnlocked(query, answer)) changed = true;
             found++;
@@ -117,13 +121,18 @@ internal sealed partial class Service
         var control = query["control"].AsString() ?? "text";
         var options = Strings(query["options"]);
         if (question.Length == 0) return null;
-        if (FormScrape.IsLegal(question, options)) return null;
+        var fieldContext = query["fieldContext"].AsString() ?? "";
+        if (FormScrape.IsLegal(question, options, fieldContext) && !FormScrape.IsPrivacyConsent(question, fieldContext)) return null;
         if (SkipLearnLabel(question)) return null;
         var sensitive = query["sensitive"].AsString() ?? "";
-        if (sensitive is "legal_consent" or "demographic" or "gender" or "race" or "sexual_orientation") return null;
+        if (sensitive is "legal_consent" && !FormScrape.IsPrivacyConsent(question, fieldContext)) return null;
+        if (sensitive is "demographic" or "gender" or "race" or "sexual_orientation") return null;
 
         var context = ContextFromQuery(query);
         string? Take(string? answer) => FitFoundAnswer(query, answer);
+
+        var privacy = Take(FindPrivacyConsentAnswer(question, control, options, fieldContext));
+        if (!string.IsNullOrWhiteSpace(privacy)) return privacy;
 
         if (AsksForWorkAuthStatus(question))
         {
@@ -194,7 +203,7 @@ internal sealed partial class Service
     {
         var question = (query["question"].AsString() ?? "").Trim();
         if (question.Length == 0 || answer.Trim().Length == 0) return false;
-        if (FormScrape.IsLegal(question, Strings(query["options"]))) return false;
+        if (FormScrape.IsLegal(question, Strings(query["options"]), query["fieldContext"].AsString()) && !FormScrape.IsPrivacyConsent(question, query["fieldContext"].AsString())) return false;
         var control = ControlOf(query["control"].AsString());
         var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question);
         var item = new JsonObject
@@ -209,7 +218,9 @@ internal sealed partial class Service
             ["company"] = query["context"]?["company"]?.DeepClone(),
             ["platform"] = query["context"]?["platform"]?.DeepClone(),
         };
-        return LearnSuccessfulUnlocked([item]) > 0;
+        if (item["longForm"].AsBool() == true)
+            return LearnLongForm(item, question, answer.Trim(), JsonUtil.Now(), "accepted");
+        return AcceptFills([item], JsonUtil.Now()) > 0;
     }
 
     private static JsonObject QueryFromField(JsonObject field, JsonObject? context)
@@ -220,6 +231,7 @@ internal sealed partial class Service
             ["control"] = field["control"].AsString() ?? "text",
             ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
             ["sensitive"] = field["sensitive"].AsString() ?? "",
+            ["fieldContext"] = field["context"].AsString() ?? "",
         };
         var jobKey = field["jobKey"].AsString() ?? context?["jobKey"].AsString();
         if (!string.IsNullOrWhiteSpace(jobKey)) query["jobKey"] = jobKey;
@@ -294,6 +306,8 @@ internal sealed partial class Service
             value = profile["fullName"].AsString();
         else if (AsksForLocation(question))
             value = FirstNonEmpty(profile["location"].AsString(), JoinLocation(profile));
+        else if (AsksForCountry(question))
+            value = profile["country"].AsString();
         else if (question.Contains("linkedin", StringComparison.OrdinalIgnoreCase))
             value = profile["linkedinUrl"].AsString();
         else if (question.Contains("github", StringComparison.OrdinalIgnoreCase))
@@ -373,12 +387,24 @@ internal sealed partial class Service
         return hit;
     }
 
+    private string? FindPrivacyConsentAnswer(string question, string control, string[] options, string fieldContext = "")
+    {
+        if (!FormScrape.IsPrivacyConsent(question, fieldContext)) return null;
+        var saved = FindSavedAnswer("I agree to the privacy policy / data processing terms")
+            ?? FindSavedAnswer(question);
+        var wanted = string.IsNullOrWhiteSpace(saved) ? "checked" : saved;
+        return Questions.UnambiguousControlValue(control, options, wanted)
+            ?? Questions.UnambiguousControlValue(control, options, "Yes")
+            ?? Questions.UnambiguousControlValue(control, options, "I agree")
+            ?? (control is "checkbox" || options.Length == 0 ? "checked" : null);
+    }
+
     private string? FindCatalogAnswer(string question, string control, string[] options)
     {
         if (AsksForWorkAuthStatus(question) || AsksForSponsorship(question)) return null;
         var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question) ?? CatalogFromKeywords(question);
         if (catalog is null) return null;
-        if (catalog.Id is "gender" or "race" or "veteran" or "disability" or "pronouns" or "sexual_orientation" or "export_control" or "privacy_consent" or "truthful" or "sms_consent" or "background_check" or "criminal")
+        if (catalog.Id is "gender" or "race" or "veteran" or "disability" or "pronouns" or "sexual_orientation" or "export_control" or "truthful" or "sms_consent" or "background_check" or "criminal")
             return null;
         var saved = FindSavedAnswer(catalog.Prompt);
         if (string.IsNullOrWhiteSpace(saved))
@@ -390,6 +416,7 @@ internal sealed partial class Service
                 if (!string.IsNullOrEmpty(blob)) saved = Crypto.OpenText(Dek(), blob).Trim();
             }
         }
+        if (string.IsNullOrWhiteSpace(saved) && catalog.Id == "privacy_consent") saved = "checked";
         if (string.IsNullOrWhiteSpace(saved)) return null;
         if (catalog.Id is "years_total" or "years_relevant")
             return MapYearsToOptions(saved, options) ?? (options.Length == 0 ? saved : Questions.UnambiguousControlValue(control, options, saved));
@@ -650,6 +677,14 @@ internal sealed partial class Service
         var question = query["question"].AsString() ?? "";
         var control = query["control"].AsString() ?? "text";
         var options = Strings(query["options"]);
+        if (FormScrape.IsPrivacyConsent(question, query["fieldContext"].AsString()))
+        {
+            var wanted = answer.Trim();
+            if (wanted.Equals("checked", StringComparison.OrdinalIgnoreCase) || wanted.Equals("check", StringComparison.OrdinalIgnoreCase)
+                || wanted.Equals("i agree", StringComparison.OrdinalIgnoreCase) || wanted.Equals("agree", StringComparison.OrdinalIgnoreCase)
+                || IsYesNo(wanted) || wanted.StartsWith("Yes", StringComparison.OrdinalIgnoreCase))
+                return control is "checkbox" || options.Length == 0 ? "checked" : Questions.UnambiguousControlValue(control, options, "Yes") ?? "Yes";
+        }
         if (SkipLearnLabel(question) && !AsksForLocation(question)) return null;
         if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) return null;
         if ((question.Contains("address (line 2)", StringComparison.OrdinalIgnoreCase) || question.Contains("address line 2", StringComparison.OrdinalIgnoreCase))
@@ -665,6 +700,12 @@ internal sealed partial class Service
             return null;
         if (AsksForResidenceChoice(question) && !IsYesNo(answer))
             return null;
+        if (AsksForCountry(question) && Questions.IsUnitedStatesTerritory(answer))
+        {
+            var profileCountry = Db.GetProfileObject()?["country"].AsString() ?? "";
+            if (profileCountry.Length == 0 || Questions.IsUnitedStatesCountry(profileCountry))
+                return null;
+        }
         if (LooksLikeLocationValue(answer) && !AsksForLocation(question))
             return null;
         if (AsksForGeocodeCity(question) && IsOtherUsCity(answer) && HasProfileCity())
@@ -743,6 +784,12 @@ internal sealed partial class Service
             return true;
         return question.Contains("linkedin", StringComparison.OrdinalIgnoreCase)
             || question.Contains("github", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool AsksForCountry(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "country" or "country region" or "country of residence";
     }
 
     private static bool AsksForLocation(string question)

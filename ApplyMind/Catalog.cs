@@ -33,6 +33,9 @@ internal static class Catalog
                 "Will you now or in the future require sponsorship?",
                 "Sponsorship required",
                 "Do you require sponsorship to work in the United States?",
+                "Do you require a visa sponsorship to work in the United States?",
+                "Will you now or in the future require employer sponsorship to work in the United States?",
+                "Wil you now or in the future require employer sponsorship to work in the United States?",
                 "Will you now or in the future require employer sponsorship for employment visa status (e.g., H-1B)?",
                 "Will you now or in the future need an employer to sponsor you for a work visa (e.g., H-1B, etc) in the country where you will be working?",
                 "Will you now or in the future require visa sponsorship to work in the country where this role is located?",
@@ -99,6 +102,8 @@ internal static class Catalog
                 "What City and State do you live in?",
                 "If \"other\" above, please specify city and state.",
                 "Please specify city and state",
+                "Where are you currently located?",
+                "City",
             ],
             []),
         new("salary_expectation", "What are your salary expectations?",
@@ -118,6 +123,10 @@ internal static class Catalog
                 "What are your salary requirements?",
                 "Salary requirement",
                 "What is your expected compensation?",
+                "What is your minimum salary requirement?",
+                "Desired Compensation Range",
+                "Desired Compensation Range:",
+                "What is your desired salary range for the position you are applying to?",
             ],
             []),
         new("current_salary", "What is your current or most recent compensation?",
@@ -200,6 +209,7 @@ internal static class Catalog
                 "Do you have a bachelor's degree?",
                 "Do you have a bachelor's degree (4-year degree)?",
                 "Do you have a bachelor's degree (4-year degree) in Computer Science, Computer Engineering, or closely related STEM field?",
+                "Degree",
             ],
             ["High school", "Associate", "Bachelor's", "Master's", "Doctorate / PhD", "Other", "Prefer not to say"]),
         new("linkedin", "LinkedIn profile URL",
@@ -219,6 +229,8 @@ internal static class Catalog
                 "GitHub URL",
                 "Personal website",
                 "Website / portfolio",
+                "Website",
+                "Portfolio/Other URL",
             ],
             []),
         new("why_us", "Why are you interested in this role / company?",
@@ -263,6 +275,7 @@ internal static class Catalog
                 "How would you describe your gender identity?",
                 "How would you describe your gender identity? (mark all that apply)",
                 "Input gender",
+                "Voluntary Self-Identification of Gender",
             ],
             ["Male", "Female", "Non-binary", "Prefer to self-describe", "Prefer not to say"]),
         new("race", "Race / ethnicity (voluntary)",
@@ -274,6 +287,7 @@ internal static class Catalog
                 "Please identify your race",
                 "Race / Ethnicity",
                 "Race",
+                "Voluntary Self-Identification of Race/Ethnicity",
             ],
             ["American Indian or Alaska Native", "Asian", "Black or African American", "Hispanic or Latino", "Native Hawaiian or Other Pacific Islander", "White", "Two or more races", "Prefer not to say"]),
         new("veteran", "Veteran status (voluntary)",
@@ -285,6 +299,7 @@ internal static class Catalog
                 "Veteran Status",
                 "VeteranStatus",
                 "Protected Veteran Status",
+                "Veteran",
             ],
             ["I am not a protected veteran", "I identify as a protected veteran", "I am a veteran but not a protected veteran", "Prefer not to say"]),
         new("disability", "Disability status (voluntary)",
@@ -314,6 +329,14 @@ internal static class Catalog
                 "Privacy consent",
                 "I consent to processing of my personal data",
                 "GDPR consent",
+                "I agree that the company may store my data and contact me",
+                "By submitting my personal data and CV, I agree that the company may store my data and contact me",
+                "By submitting my personal data and CV, I agree that Infobip may store my data and contact me",
+                "I agree that Infobip may store my data and contact me",
+                "I agree to the privacy notice",
+                "I agree to the privacy policy",
+                "I have read and accept the Privacy and Cookie Notice",
+                "I have read and accept the terms of the Privacy and Cookie Notice",
             ],
             ["checked"]),
         new("sms_consent", "I consent to receiving SMS / text messages about my application",
@@ -373,10 +396,21 @@ internal static class Catalog
         return null;
     }
 
+    public static CatalogQuestion? MatchPattern(string question)
+    {
+        var bare = Bare(question);
+        return Match(question) ?? Match(bare) ?? MatchLoose(question) ?? MatchLoose(bare) ?? Closest(bare.Length > 0 ? bare : question, 0.7);
+    }
+
     public static CatalogQuestion? MatchLoose(string question)
     {
         var exact = Match(question);
         if (exact != null) return exact;
+        return Closest(question, 0.78);
+    }
+
+    private static CatalogQuestion? Closest(string question, double minimum)
+    {
         CatalogQuestion? best = null;
         var bestScore = 0d;
         foreach (var item in Questions)
@@ -384,7 +418,8 @@ internal static class Catalog
             foreach (var text in item.Aliases.Prepend(item.Prompt))
             {
                 var words = ApplyFlow.Desktop.ApplyMind.Questions.QuestionWords(text);
-                if (words.Count < 2) continue;
+                if (words.Count == 0) continue;
+                if (words.Count < 2 && ApplyFlow.Desktop.ApplyMind.Questions.QuestionWords(question).Count > 3) continue;
                 var score = ApplyFlow.Desktop.ApplyMind.Questions.QuestionSimilarity(question, text);
                 if (score > bestScore)
                 {
@@ -393,6 +428,16 @@ internal static class Catalog
                 }
             }
         }
-        return bestScore >= 0.78 ? best : null;
+        return bestScore >= minimum ? best : null;
+    }
+
+    private static string Bare(string question)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(question ?? "", @"\([^)]*\)", " ");
+        var half = text.Length / 2;
+        if (text.Length >= 24 && text[..half].Trim() == text[half..].Trim().TrimStart('*', ' ')) text = text[..half];
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"this job has application limits.*$", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\*|required|if applicable", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim().TrimEnd(':', '.', '?', '*');
     }
 }

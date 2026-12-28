@@ -11,12 +11,14 @@ internal static class Train
     private const int Epochs = 40;
     private const double Lr = 0.35;
     private const double L2 = 0.04;
+    private const int HardNegatives = 4;
+    private const int MinHeldOutAnswerable = 8;
 
     public static JsonObject TrainFromRecords(List<TrainingRecord> records, string trainedAt, string? previousVersion)
     {
         if (records.Count == 0)
         {
-            return Bundle("am-lr-0", trainedAt, 0, 0, 0, 0, [], [], 0, null, [0, 1, 0, 0, 0], 0, null, 1, 0, false);
+            return Bundle("am-lr-0", trainedAt, 0, 0, 0, 0, [], [], 0, null, [0, 1, 0, 0, 0], 0, null, 0, 1, 0, false);
         }
         var categories = records.Select(r => r.Category).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList();
         var (train, held) = SplitPatterns(records.Select(r => r.PatternId).ToList());
@@ -25,11 +27,8 @@ internal static class Train
         var usable = trainRows.Count > 0 ? trainRows : records;
         var weights = categories.Select(category => FitBinary(usable.Select(r => (QuestionFeatures(r.Original), r.Category == category ? 1 : 0)).ToList(), Dim)).ToList();
 
-        var pairRows = new List<(double[] X, int Y)>();
-        foreach (var query in usable)
-            foreach (var candidate in usable)
-                pairRows.Add((PairFeatures(query, candidate), query.PatternId == candidate.PatternId ? 1 : 0));
-        var rankWeights = pairRows.Count > 0 ? FitBinary(pairRows, PairFeatures(usable[0], usable[0]).Length) : [0d, 1, 0, 0, 0];
+        var pairRows = BalancedPairs(usable);
+        var rankWeights = pairRows.Count > 0 ? FitBinary(pairRows, PairFeatures(usable[0], usable[0]).Length, [0d, 1, 0, 0, 0]) : [0d, 1, 0, 0, 0];
         var trainTop = Top1(usable, usable, rankWeights);
         var heldTop = heldRows.Count > 0 ? Top1(heldRows, records, rankWeights) : ((double Rate, int Wrong, int Answerable)?)null;
         var heldOutWrong = heldTop?.Wrong ?? 0;
@@ -43,9 +42,10 @@ internal static class Train
 
         var draft = Bundle($"am-lr-{n + 1}", trainedAt, records.Count, patterns, held.Count, heldOutWrong, categories, weights,
             Accuracy(usable, weights, categories), heldRows.Count > 0 ? Accuracy(heldRows, weights, categories) : null,
-            rankWeights, trainTop.Answerable > 0 ? trainTop.Rate : 1, heldTop is { Answerable: > 0 } ht ? ht.Rate : null, 1, 0, false);
+            rankWeights, trainTop.Answerable > 0 ? trainTop.Rate : 1, heldTop is { Answerable: > 0 } ht ? ht.Rate : null,
+            heldTop?.Answerable ?? 0, 1, 0, false);
 
-        if (heldTop is { Answerable: >= 8 })
+        if (heldTop is { Answerable: >= MinHeldOutAnswerable })
         {
             var scores = new List<(double[] X, int Y)>();
             foreach (var query in heldRows)
@@ -65,30 +65,69 @@ internal static class Train
                 }
                 if (best > double.NegativeInfinity) scores.Add(([1, best], right ? 1 : 0));
             }
-            if (scores.Count >= 8)
+            if (scores.Count >= MinHeldOutAnswerable)
             {
                 var fitted = FitBinary(scores, 2);
                 draft["calibrator"] = new JsonObject { ["a"] = fitted[1], ["b"] = fitted[0] };
             }
         }
 
-        draft["tierAUnlocked"] = records.Count >= 80 && patterns >= 25 && held.Count >= 20 && (heldTop?.Answerable ?? 0) > 0 && heldOutWrong == 0;
+        draft["tierAUnlocked"] = records.Count >= 80 && patterns >= 25 && held.Count >= 20 && (heldTop?.Answerable ?? 0) >= MinHeldOutAnswerable && heldOutWrong == 0;
         return draft;
     }
 
     public static bool ShouldActivate(JsonObject? current, JsonObject next)
     {
         if (current is null) return true;
-        if (next["records"].AsInt() > current["records"].AsInt()) return true;
-        if (current["reranker"]?["heldOutTop1"] != null && next["reranker"]?["heldOutTop1"] is null) return false;
-        static double Score(JsonObject b) => (b["reranker"]?["heldOutTop1"] ?? b["reranker"]?["trainTop1"]).AsNumber() ?? 0;
-        return Score(next) + 1e-9 >= Score(current);
+        var nextAnswerable = next["reranker"]?["heldOutAnswerable"].AsInt() ?? 0;
+        var regrouped = next["patterns"].AsInt() != current["patterns"].AsInt() && next["records"].AsInt() == current["records"].AsInt();
+        if (regrouped) return nextAnswerable >= MinHeldOutAnswerable || current["reranker"]?["heldOutAnswerable"].AsInt() is null or < MinHeldOutAnswerable;
+        var currentAnswerable = current["reranker"]?["heldOutAnswerable"].AsInt() ?? 0;
+        if (nextAnswerable >= MinHeldOutAnswerable)
+        {
+            if (current["reranker"]?["heldOutTop1"] != null && next["reranker"]?["heldOutTop1"] is null) return false;
+            static double Held(JsonObject b) => (b["reranker"]?["heldOutTop1"] ?? b["reranker"]?["trainTop1"]).AsNumber() ?? 0;
+            return Held(next) + 1e-9 >= Held(current);
+        }
+        if (currentAnswerable >= MinHeldOutAnswerable && nextAnswerable < MinHeldOutAnswerable) return false;
+        static double TrainScore(JsonObject b) => (b["reranker"]?["trainTop1"]).AsNumber() ?? 0;
+        return TrainScore(next) + 1e-9 >= TrainScore(current);
     }
 
     public static double ScorePair(JsonObject? model, TrainingRecord query, TrainingRecord candidate)
     {
         var weights = RankWeights(model);
-        return RankScore(weights, query, candidate);
+        var raw = RankScore(weights, query, candidate);
+        if (model?["calibrator"] is JsonObject calibrator)
+        {
+            var a = calibrator["a"].AsNumber() ?? 1;
+            var b = calibrator["b"].AsNumber() ?? 0;
+            return Sigmoid(a * raw + b);
+        }
+        return raw;
+    }
+
+    private static List<(double[] X, int Y)> BalancedPairs(List<TrainingRecord> rows)
+    {
+        var pairs = new List<(double[] X, int Y)>();
+        foreach (var query in rows)
+        {
+            var positives = new List<TrainingRecord>();
+            var negatives = new List<(TrainingRecord Candidate, double Similarity)>();
+            foreach (var candidate in rows)
+            {
+                if (candidate.Id == query.Id) continue;
+                if (candidate.PatternId == query.PatternId) positives.Add(candidate);
+                else negatives.Add((candidate, Questions.QuestionSimilarity(query.Original, candidate.Original)));
+            }
+            foreach (var positive in positives)
+                pairs.Add((PairFeatures(query, positive), 1));
+            var hard = negatives.OrderByDescending(n => n.Similarity).Take(HardNegatives / 2).ToList();
+            var easy = negatives.OrderBy(n => n.Similarity).Take(HardNegatives / 2).ToList();
+            foreach (var negative in hard.Concat(easy).DistinctBy(n => n.Candidate.Id))
+                pairs.Add((PairFeatures(query, negative.Candidate), 0));
+        }
+        return pairs;
     }
 
     private static double[] RankWeights(JsonObject? model)
@@ -191,9 +230,9 @@ internal static class Train
         return (double)ok / rows.Count;
     }
 
-    private static double[] FitBinary(List<(double[] X, int Y)> rows, int dim)
+    private static double[] FitBinary(List<(double[] X, int Y)> rows, int dim, double[]? start = null)
     {
-        var w = new double[dim];
+        var w = start is { Length: > 0 } ? start.Concat(Enumerable.Repeat(0d, Math.Max(0, dim - start.Length))).Take(dim).ToArray() : new double[dim];
         for (var epoch = 0; epoch < Epochs; epoch++)
         {
             foreach (var row in rows)
@@ -207,7 +246,7 @@ internal static class Train
 
     private static JsonObject Bundle(string version, string trainedAt, int records, int patterns, int heldOutPatterns, int heldOutWrong,
         List<string> categories, List<double[]> weights, double trainAccuracy, double? heldOutAccuracy,
-        double[] rankWeights, double trainTop1, double? heldOutTop1, double a, double b, bool tierA)
+        double[] rankWeights, double trainTop1, double? heldOutTop1, int heldOutAnswerable, double a, double b, bool tierA)
     {
         var catArr = new JsonArray();
         foreach (var c in categories) catArr.Add(c);
@@ -236,7 +275,13 @@ internal static class Train
                 ["trainAccuracy"] = trainAccuracy,
                 ["heldOutAccuracy"] = heldOutAccuracy,
             },
-            ["reranker"] = new JsonObject { ["weights"] = rank, ["trainTop1"] = trainTop1, ["heldOutTop1"] = heldOutTop1 },
+            ["reranker"] = new JsonObject
+            {
+                ["weights"] = rank,
+                ["trainTop1"] = trainTop1,
+                ["heldOutTop1"] = heldOutTop1,
+                ["heldOutAnswerable"] = heldOutAnswerable,
+            },
             ["calibrator"] = new JsonObject { ["a"] = a, ["b"] = b },
             ["tierAUnlocked"] = tierA,
         };
@@ -265,5 +310,4 @@ internal static class Train
         for (var i = 0; i < w.Length && i < x.Length; i++) z += w[i] * x[i];
         return z;
     }
-
 }

@@ -25,7 +25,7 @@
     { id: 'documents', label: 'Documents', match: ['set-docs', 'set-dl'] },
     { id: 'privacy', label: 'Privacy', match: ['set-privacy'] },
     { id: 'followups', label: 'Follow-ups', match: ['set-misc'] },
-    { id: 'data', label: 'Data', match: ['dm-h', 'am-review-h'] },
+    { id: 'data', label: 'Data', match: ['dm-h', 'am-review-h', 'af-mind-status-h'] },
     { id: 'cv', label: 'CV prompt', match: [] },
   ];
 
@@ -92,7 +92,7 @@
     if (/^Documents$|^Saved documents$/i.test(title)) return 'documents';
     if (/^Privacy$/i.test(title)) return 'privacy';
     if (/^Follow-ups$/i.test(title)) return 'followups';
-    if (/^Data management$|^ApplyMind needs you/i.test(title)) return 'data';
+    if (/^Data management$|^ApplyMind needs you|^ApplyMind model/i.test(title)) return 'data';
     return '';
   };
 
