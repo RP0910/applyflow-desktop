@@ -5,6 +5,27 @@ globalThis.__afDeepSeek = (function () {
     var r = el.getBoundingClientRect();
     return r.width >= 16 && r.height >= 16;
   }
+  function displayed(el) {
+    if (!visible(el)) return false;
+    var style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+  }
+  function skipHidden(live, clone) {
+    if (!live || !clone) return;
+    var liveKids = Array.prototype.slice.call(live.children);
+    var cloneKids = Array.prototype.slice.call(clone.children);
+    for (var i = 0; i < liveKids.length; i++) {
+      var child = liveKids[i];
+      var copy = cloneKids[i];
+      if (!copy) continue;
+      var style = window.getComputedStyle(child);
+      if (child.hidden || child.getAttribute('aria-hidden') === 'true' || style.display === 'none' || style.visibility === 'hidden') {
+        copy.remove();
+        continue;
+      }
+      skipHidden(child, copy);
+    }
+  }
   function composer() {
     var nodes = [
       document.querySelector('#chat-input'),
@@ -62,7 +83,10 @@ globalThis.__afDeepSeek = (function () {
     return ((document.body && document.body.innerText) || '') + '\n' + dialogText();
   }
   function challenge() {
-    if (document.querySelector('iframe[src*="captcha" i], iframe[src*="hcaptcha" i], iframe[src*="recaptcha" i], iframe[src*="challenges.cloudflare" i]')) return true;
+    var overlay = document.querySelector('#cf-overlay, #challenge-running, #challenge-stage, .cf-browser-verification');
+    if (overlay && displayed(overlay)) return true;
+    var frames = document.querySelectorAll('iframe[src*="captcha" i], iframe[src*="hcaptcha" i], iframe[src*="recaptcha" i], iframe[src*="challenges.cloudflare" i]');
+    for (var f = 0; f < frames.length; f++) if (displayed(frames[f])) return true;
     return /abnormal usage environment|verify you are human|unusual activity|security check|one more step before you proceed/i.test(limitText() + '\n' + dialogText());
   }
   function signedOut() {
@@ -79,6 +103,7 @@ globalThis.__afDeepSeek = (function () {
   function limitText() {
     var clone = document.body ? document.body.cloneNode(true) : null;
     if (!clone) return dialogText();
+    skipHidden(document.body, clone);
     var drop = clone.querySelectorAll('.ds-markdown, .ds-think-content, [data-message-author-role], [class*="user-message"], [class*="chat-message"], textarea, [contenteditable="true"], pre, code');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
     return (clone.innerText || '') + '\n' + dialogText();

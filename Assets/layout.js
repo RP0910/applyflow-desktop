@@ -105,6 +105,7 @@
     }
     .af-rail-toggle:hover { background: var(--zinc-100, #f4f4f5); color: var(--ink, #18181b); }
     .af-rail-toggle:focus-visible { box-shadow: var(--focus, 0 0 0 3px rgba(0, 117, 149, .3)); }
+    .af-rail-toggle svg { width: 16px; height: 16px; display: block; }
     .apply-panel { position: relative; }
     .progress-line { align-items: flex-start; }
     .progress-line__text {
@@ -174,13 +175,12 @@
     if (!rail) return;
     rail.classList.toggle('af-rail-collapsed', size.collapsed);
     const toggle = rail.querySelector('.af-rail-toggle');
-    if (toggle) {
+    if (toggle && (toggle.dataset.afCollapsed !== String(size.collapsed) || !toggle.querySelector('svg'))) {
+      toggle.dataset.afCollapsed = String(size.collapsed);
       toggle.setAttribute('aria-expanded', size.collapsed ? 'false' : 'true');
       toggle.setAttribute('aria-label', size.collapsed ? 'Expand menu' : 'Collapse menu');
       toggle.title = size.collapsed ? 'Expand menu (Ctrl+B)' : 'Collapse menu (Ctrl+B)';
-      toggle.innerHTML = size.collapsed
-        ? '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/><path d="M3 3v10"/></svg>'
-        : '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/><path d="M13 3v10"/></svg>';
+      toggle.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>';
     }
     const items = rail.querySelectorAll('.rail-item, .rail-find, .rail-claude, .af-rail-gpt');
     for (const el of items) {
