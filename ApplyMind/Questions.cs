@@ -213,6 +213,8 @@ internal static class Questions
         if (hits.Count > 1) return null;
         var unitedStates = MatchUnitedStatesOption(options, value);
         if (unitedStates != null || IsUnitedStatesQuery(value)) return unitedStates;
+        var eeo = MatchEeoOption(options, value);
+        if (eeo != null) return eeo;
         var wanted = OptionFamily(value);
         if (wanted is not null)
         {
@@ -237,12 +239,10 @@ internal static class Questions
         if (n is "prefer not to say" or "i don't wish to answer" or "i do not wish to answer" or "decline to self-identify" or "decline to self identify")
             return "prefer-not";
         if (n is "no" or "n" || n.StartsWith("no,") || n.StartsWith("no ")
-            || n.Contains("do not have a disability") || n.Contains("don't have a disability")
-            || n.Contains("not a protected veteran") || n.Contains("not a veteran"))
+            || n.Contains("do not have a disability") || n.Contains("don't have a disability"))
             return "no";
         if (n is "checked" or "check" or "i agree" or "agree" or "yes" or "y" || n.StartsWith("yes,") || n.StartsWith("yes ")
-            || (n.Contains("have a disability") && !n.Contains("do not") && !n.Contains("don't"))
-            || (n.Contains("protected veteran") && !n.Contains("not a protected veteran")))
+            || (n.Contains("have a disability") && !n.Contains("do not") && !n.Contains("don't")))
             return "yes";
         if (n is "indeed" or "dice" or "glassdoor" or "ziprecruiter" or "zip recruiter" or "monster"
             or "simplyhired" or "simply hired" or "job board" or "jobboard" || n.Contains("job board"))
@@ -261,9 +261,9 @@ internal static class Questions
         return o == v || o.StartsWith(v + " ") || o.StartsWith(v + ".") || o.StartsWith(v + "(") || o.StartsWith(v + " (") || o.StartsWith(v + ",") || o.StartsWith(v + "/") || o.StartsWith(v + "-");
     }
 
-    private static readonly Regex UnitedStatesQuery = new(@"^(us|usa|u\.s\.a?\.?|united states(?: of america)?(?:\s*\+\s*1)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex UnitedStatesQuery = new(@"^(us|usa|u\.s\.a?\.?|united states(?: of america)?(?:\s*\(?\s*\+\s*1\s*\)?)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex UnitedStatesTerritory = new(@"\b(minor outlying islands|virgin islands)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly Regex UnitedStatesOption = new(@"^(the\s+)?(united states(?: of america)?|usa|u\.s\.a?\.?|us)(?:\s*\+\s*1)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex UnitedStatesOption = new(@"^(the\s+)?(united states(?: of america)?|usa|u\.s\.a?\.?|us)(?:\s*\(?\s*\+\s*1\s*\)?)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static bool IsUnitedStatesCountry(string value) => IsUnitedStatesQuery(value) || IsUnitedStatesOption(value);
 
@@ -285,5 +285,76 @@ internal static class Questions
         return hits.FirstOrDefault(o => o.Trim().Equals("United States", StringComparison.OrdinalIgnoreCase))
             ?? hits.FirstOrDefault(o => o.Trim().Contains("United States of America", StringComparison.OrdinalIgnoreCase))
             ?? hits.OrderBy(o => o.Trim().Length).First();
+    }
+
+    private static string? MatchEeoOption(IReadOnlyList<string> options, string value)
+    {
+        return MatchVeteranOption(options, value) ?? MatchRaceOption(options, value) ?? MatchGenderOption(options, value);
+    }
+
+    private static string? MatchVeteranOption(IReadOnlyList<string> options, string value)
+    {
+        var kind = VeteranKind(value);
+        if (kind is null) return null;
+        var hits = options.Where(o => VeteranKind(o) == kind).ToList();
+        if (hits.Count == 1) return hits[0];
+        if (kind is "not_protected" or "not_veteran")
+        {
+            var notVeteran = options.Where(o => VeteranKind(o) == "not_veteran").ToList();
+            if (notVeteran.Count == 1) return notVeteran[0];
+        }
+        return hits.Count == 0 ? null : hits.OrderBy(o => o.Trim().Length).First();
+    }
+
+    private static string? VeteranKind(string value)
+    {
+        var n = value.Trim().ToLowerInvariant();
+        if (n.Length == 0) return null;
+        if (n.Contains("prefer not") || n.Contains("do not wish") || n.Contains("decline to")) return "decline";
+        if (n.Contains("just not a protected") || n.Contains("but not a protected") || n.Contains("not a protected veteran") && n.Contains("veteran") && n.Contains("identify as a veteran"))
+            return "veteran_not_protected";
+        if (n.Contains("not a veteran") || n.Contains("i am not a veteran") || n is "no" or "n")
+            return "not_veteran";
+        if (n.Contains("not a protected veteran")) return "not_protected";
+        if (n.Contains("one or more of the classifications") || n.Contains("identify as a protected veteran") || n.Contains("i am a protected veteran"))
+            return "protected";
+        return null;
+    }
+
+    private static string? MatchRaceOption(IReadOnlyList<string> options, string value)
+    {
+        var n = value.Trim().ToLowerInvariant();
+        string? key = null;
+        if (n.Contains("american indian") || n.Contains("alaska native")) key = "american indian";
+        else if (n.Contains("pacific islander") || n.Contains("native hawaiian")) key = "pacific islander";
+        else if (n.Contains("black") || n.Contains("african american")) key = "black";
+        else if (n.Contains("hispanic") && !n.Contains("not hispanic")) key = "hispanic";
+        else if (n.Contains("two or more")) key = "two or more";
+        else if (n.Contains("asian")) key = "asian";
+        else if (n.Contains("white")) key = "white";
+        if (key is null) return null;
+        var hits = options.Where(o =>
+        {
+            var text = o.Trim().ToLowerInvariant();
+            if (key == "american indian") return text.Contains("american indian") || text.Contains("alaska native");
+            if (key == "pacific islander") return text.Contains("pacific islander") || text.Contains("native hawaiian");
+            if (key == "black") return text.Contains("black") || text.Contains("african american");
+            if (key == "hispanic") return text.Contains("hispanic") && !text.Contains("not hispanic");
+            return text.Contains(key);
+        }).ToList();
+        if (n.Contains("not hispanic"))
+        {
+            var notHispanic = hits.Where(o => o.Contains("Not Hispanic", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (notHispanic.Count == 1) return notHispanic[0];
+        }
+        return hits.Count == 1 ? hits[0] : null;
+    }
+
+    private static string? MatchGenderOption(IReadOnlyList<string> options, string value)
+    {
+        var family = OptionFamily(value);
+        if (family is not ("gender:male" or "gender:female")) return null;
+        var hits = options.Where(o => OptionFamily(o) == family).ToList();
+        return hits.Count == 1 ? hits[0] : null;
     }
 }

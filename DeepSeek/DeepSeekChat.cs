@@ -147,11 +147,7 @@ internal sealed class DeepSeekChat
 
     private async Task EnsureApiAsync(IClaudeTab tab)
     {
-        const string probe = "typeof globalThis.__afDeepSeek===\"object\"&&typeof globalThis.__afDeepSeek.snapshot===\"function\"";
-        var ready = false;
-        try { ready = (await tab.RunAsync(probe)).AsBool() == true; }
-        catch (Exception) { }
-        if (!ready) await tab.RunAsync(_pageApi);
+        await tab.RunAsync(_pageApi);
     }
 
     private async Task<PageSnap> SnapAsync(IClaudeTab tab)

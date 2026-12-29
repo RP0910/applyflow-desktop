@@ -295,7 +295,7 @@ internal static class FormScrape
 
     internal static bool IsLegal(string question, IReadOnlyList<string> options, string? context = null) =>
         !IsPrivacyConsent(question, context)
-        && (LegalText.IsMatch(question) || options.Any(o => o.Equals("Acknowledge", StringComparison.OrdinalIgnoreCase)));
+        && (LegalText.IsMatch(question) || LegalText.IsMatch(context ?? "") || options.Any(o => o.Equals("Acknowledge", StringComparison.OrdinalIgnoreCase)));
 
     internal static string CleanQuestion(string text)
     {

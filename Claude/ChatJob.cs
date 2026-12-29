@@ -5,7 +5,7 @@ using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.Claude;
 
-internal enum ChatKind { Research, Titles, Resume }
+internal enum ChatKind { Research, Titles, Resume, Application }
 
 internal sealed record ModelChoice(string Id, string Name, string Effort)
 {
@@ -27,6 +27,7 @@ internal sealed record ChatJob(string RequestId, string Prompt, string Title, in
     {
         ChatKind.Research => ("company research", "company research", "company research"),
         ChatKind.Titles => ("job titles", "job title request", "job titles"),
+        ChatKind.Application => ("application answers", "application question", "application answers"),
         _ => ("CV generation", "CV Generate prompt", "CV JSON"),
     };
 
@@ -34,6 +35,7 @@ internal sealed record ChatJob(string RequestId, string Prompt, string Title, in
     {
         get
         {
+            if (Prompt.Contains("\"task\":\"application_answer\"", StringComparison.Ordinal) || Regex.IsMatch(Title, @"^Apply\s*[—-]", RegexOptions.IgnoreCase)) return ChatKind.Application;
             if (Prompt.Contains("\"task\":\"company_research\"", StringComparison.Ordinal) || Regex.IsMatch(Title, @"^Research\s*[—-]", RegexOptions.IgnoreCase)) return ChatKind.Research;
             if (Prompt.Contains("\"task\":\"suggest_role_titles\"", StringComparison.Ordinal) || Regex.IsMatch(Title, @"^Titles\s*[—-]", RegexOptions.IgnoreCase)) return ChatKind.Titles;
             return ChatKind.Resume;
@@ -58,9 +60,12 @@ internal sealed record ChatJob(string RequestId, string Prompt, string Title, in
             title,
             Math.Clamp(timeout == 0 ? 180_000 : timeout, 30_000, 10 * 60_000),
             model);
-        return job.Kind == ChatKind.Resume
-            ? job with { TimeoutMs = Math.Max(job.TimeoutMs, 8 * 60_000) }
-            : job;
+        return job.Kind switch
+        {
+            ChatKind.Resume => job with { TimeoutMs = Math.Max(job.TimeoutMs, 8 * 60_000) },
+            ChatKind.Application => job with { TimeoutMs = Math.Clamp(job.TimeoutMs, 45_000, 3 * 60_000) },
+            _ => job,
+        };
     }
 }
 

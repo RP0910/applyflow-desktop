@@ -95,18 +95,50 @@ globalThis.__afDeepSeek = (function () {
     return !composer() && /log in|sign in/i.test(pageText()) && /phone number|email address|password/i.test(pageText());
   }
   function usageLimited() {
-    return /rate limit|too many requests|quota exceeded|out of (messages|credits)|usage limit|daily limit/i.test(limitText());
+    if (/usage limit reached|usage limit|quota resets|rate limit|too many requests|quota exceeded|out of (messages|credits)|daily limit|too frequently|messages too frequent/i.test(noticeText())) return true;
+    var reply = shortAssistantNotice();
+    return /usage limit reached|too many requests|quota exceeded|out of (messages|credits)|quota resets|too frequently|messages too frequent|rpd rate limit/i.test(reply);
   }
   function promptTooLong() {
-    return /content is too long|please shorten it/i.test(limitText());
+    return /content is too long|please shorten it/i.test(noticeText());
+  }
+  function shortAssistantNotice() {
+    var text = assistant();
+    if (!text || text.length > 600) return '';
+    if (/^\s*[\{\[]/.test(text)) return '';
+    return text;
+  }
+  function composerChromeText() {
+    var box = composer();
+    if (!box) return '';
+    var node = box.parentElement;
+    var best = node;
+    while (node && node !== document.body) {
+      if (node.querySelector && (node.querySelector('.ds-message') || node.querySelector('.ds-virtual-list'))) break;
+      best = node;
+      node = node.parentElement;
+    }
+    if (!best) return '';
+    var clone = best.cloneNode(true);
+    var drop = clone.querySelectorAll('textarea, [contenteditable="true"]');
+    for (var i = 0; i < drop.length; i++) drop[i].remove();
+    return clone.innerText || '';
+  }
+  function noticeText() {
+    var parts = [dialogText(), composerChromeText()];
+    var nodes = document.querySelectorAll('[role="alert"], [role="status"], .ds-notification-container');
+    for (var i = 0; i < nodes.length; i++) {
+      if (displayed(nodes[i])) parts.push(nodes[i].innerText || '');
+    }
+    return parts.join('\n');
   }
   function limitText() {
     var clone = document.body ? document.body.cloneNode(true) : null;
-    if (!clone) return dialogText();
+    if (!clone) return noticeText();
     skipHidden(document.body, clone);
-    var drop = clone.querySelectorAll('.ds-markdown, .ds-think-content, [data-message-author-role], [class*="user-message"], [class*="chat-message"], textarea, [contenteditable="true"], pre, code');
+    var drop = clone.querySelectorAll('.ds-message, .ds-markdown, .ds-think-content, .ds-virtual-list, [data-message-author-role], [class*="user-message"], [class*="chat-message"], textarea, [contenteditable="true"], pre, code');
     for (var i = 0; i < drop.length; i++) drop[i].remove();
-    return (clone.innerText || '') + '\n' + dialogText();
+    return (clone.innerText || '') + '\n' + noticeText();
   }
   function assistant() {
     var nodes = document.querySelectorAll('.ds-markdown');

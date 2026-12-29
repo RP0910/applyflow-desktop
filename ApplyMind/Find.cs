@@ -126,10 +126,12 @@ internal sealed partial class Service
         if (SkipLearnLabel(question)) return null;
         var sensitive = query["sensitive"].AsString() ?? "";
         if (sensitive is "legal_consent" && !FormScrape.IsPrivacyConsent(question, fieldContext)) return null;
-        if (sensitive is "demographic" or "gender" or "race" or "sexual_orientation") return null;
-
         var context = ContextFromQuery(query);
         string? Take(string? answer) => FitFoundAnswer(query, answer);
+
+        var eeo = Take(FindEeoAnswer(question, control, options));
+        if (!string.IsNullOrWhiteSpace(eeo)) return eeo;
+        if (sensitive is "demographic" or "gender" or "race" or "sexual_orientation") return null;
 
         var privacy = Take(FindPrivacyConsentAnswer(question, control, options, fieldContext));
         if (!string.IsNullOrWhiteSpace(privacy)) return privacy;
@@ -158,6 +160,12 @@ internal sealed partial class Service
         {
             var residence = Take(FindResidenceAnswer(question, control, options));
             if (!string.IsNullOrWhiteSpace(residence)) return residence;
+        }
+
+        if (AsksForSanctionsChoice(question))
+        {
+            var sanctions = Take(FindSanctionsAnswer(question, control, options));
+            if (!string.IsNullOrWhiteSpace(sanctions)) return sanctions;
         }
 
         if (question.Contains("address (line 2)", StringComparison.OrdinalIgnoreCase) || question.Contains("address line 2", StringComparison.OrdinalIgnoreCase))
@@ -302,6 +310,8 @@ internal sealed partial class Service
             value = profile["email"].AsString();
         else if (AsksForPhone(question))
             value = profile["phone"].AsString();
+        else if (AsksForCountryPhoneCode(question))
+            value = CountryPhoneCode(profile);
         else if (AsksForFullName(question))
             value = profile["fullName"].AsString();
         else if (AsksForLocation(question))
@@ -533,6 +543,22 @@ internal sealed partial class Service
         return string.IsNullOrEmpty(blob) ? null : Crypto.OpenText(Dek(), blob).Trim();
     }
 
+    private string? FindEeoAnswer(string question, string control, string[] options)
+    {
+        var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question) ?? Catalog.MatchPattern(question);
+        if (catalog?.Id is not ("gender" or "race" or "veteran" or "disability")) return null;
+        var factKey = Plan.FactKeyForCatalog(catalog.Id);
+        var saved = !string.IsNullOrWhiteSpace(factKey) ? FindFactOrSaved(factKey, catalog.Prompt) : FindSavedAnswer(catalog.Prompt);
+        if (catalog.Id == "veteran")
+        {
+            var notVeteran = FindSavedAnswer("Veteran") ?? FindSavedAnswer("Please select if your veteran status if applicable I AM NOT A VETERAN");
+            if (!string.IsNullOrWhiteSpace(notVeteran) && (options.Length == 0 || Questions.UnambiguousControlValue(control, options, notVeteran) != null))
+                saved = notVeteran;
+        }
+        if (string.IsNullOrWhiteSpace(saved)) return null;
+        return Questions.UnambiguousControlValue(control, options, saved) ?? saved;
+    }
+
     private int? KnownYears(JsonObject? resume)
     {
         var saved = FindSavedAnswer("How many years of professional experience do you have?");
@@ -727,11 +753,7 @@ internal sealed partial class Service
             return Questions.UnambiguousControlValue(control, options, answer) ?? answer;
         }
         if ((control is "radio" or "select" or "combobox" or "checkbox") && options.Length > 0)
-        {
-            if (control == "checkbox" && (IsYesNo(answer) || answer.Equals("checked", StringComparison.OrdinalIgnoreCase)))
-                return answer.Equals("checked", StringComparison.OrdinalIgnoreCase) ? "Yes" : answer;
             return Questions.UnambiguousControlValue(control, options, answer);
-        }
         if (LooksYesNoQuestion(question) && !IsYesNo(answer) && !answer.StartsWith("Yes", StringComparison.OrdinalIgnoreCase) && !answer.StartsWith("No", StringComparison.OrdinalIgnoreCase))
             return null;
         return answer.Trim();
@@ -766,6 +788,21 @@ internal sealed partial class Service
             or "cell" or "cell phone" or "cell number" or "telephone" or "telephone number" or "contact number";
     }
 
+    private static bool AsksForCountryPhoneCode(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "country phone code" or "phone country code" or "country code" or "dial code" or "phone code";
+    }
+
+    private static string? CountryPhoneCode(JsonObject profile)
+    {
+        var country = profile["country"].AsString()?.Trim() ?? "";
+        if (country.Length == 0) return null;
+        if (Questions.IsUnitedStatesCountry(country))
+            return "United States of America (+1)";
+        return country;
+    }
+
     private static bool AsksForFullName(string question)
     {
         var normalized = Questions.Canonicalize(question).Trim();
@@ -780,6 +817,7 @@ internal sealed partial class Service
             or "linkedin" or "linkedin url" or "linkedin profile" or "linkedin profile url"
             or "github" or "github url" or "street" or "street address" or "address"
             or "city" or "state" or "postal code" or "zip" or "zip code" or "country"
+            or "country phone code" or "phone country code" or "country code"
             or "location" or "current location" or "location city")
             return true;
         return question.Contains("linkedin", StringComparison.OrdinalIgnoreCase)
@@ -831,6 +869,59 @@ internal sealed partial class Service
     {
         var text = question.ToLowerInvariant();
         return (text.Contains("live in") || text.Contains("located in") || text.Contains("reside")) && (text.Contains(" or ") || text.Contains("bay area") || text.Contains("metro"));
+    }
+
+    private static bool AsksForSanctionsChoice(string question)
+    {
+        var text = question.ToLowerInvariant();
+        return text.Contains("sanctions") || text.Contains("export control")
+            || text.Contains("prior question other than")
+            || (text.Contains("none of the above") && (text.Contains("cuba") || text.Contains("iran") || text.Contains("north korea")));
+    }
+
+    private string? FindSanctionsAnswer(string question, string control, string[] options)
+    {
+        if (!ConfirmedOutsideSanctionedCountries()) return null;
+        var text = question.ToLowerInvariant();
+        if (text.Contains("prior question other than"))
+        {
+            var notApplicable = options.FirstOrDefault(o =>
+                o.Contains("Not applicable", StringComparison.OrdinalIgnoreCase)
+                && o.Contains("none of the above", StringComparison.OrdinalIgnoreCase));
+            return notApplicable is null ? null : Questions.UnambiguousControlValue(control, options, notApplicable) ?? notApplicable;
+        }
+
+        var none = options.FirstOrDefault(o => o.Equals("None of the above", StringComparison.OrdinalIgnoreCase));
+        if (none is null) return null;
+        if (options.Any(o => o.Contains("Russia or Belarus", StringComparison.OrdinalIgnoreCase)) && !ConfirmedWillingToRelocate())
+        {
+            var place = (ProfilePlace() ?? "").ToLowerInvariant();
+            if (place.Contains("russia") || place.Contains("belarus")) return null;
+        }
+        return Questions.UnambiguousControlValue(control, options, none) ?? none;
+    }
+
+    private bool ConfirmedOutsideSanctionedCountries()
+    {
+        var located = FindSavedAnswer("Are you located in the following countries: Cuba, Iran, North Korea, Syria, Russia and the Crimea, Donetsk, and Luhansk regions of Ukraine");
+        var citizen = FindSavedAnswer("Please indicate whether you are either a citizen or resident of any of the following countries: Cuba, Iran, North Korea, Syria or Crimea Region of Ukraine.");
+        if (!string.Equals(located, "No", StringComparison.OrdinalIgnoreCase) || !string.Equals(citizen, "No", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var place = string.Join(" ", new[]
+        {
+            ProfilePlace() ?? "",
+            Db.GetProfileObject()?["country"].AsString() ?? "",
+            Db.GetProfileObject()?["state"].AsString() ?? "",
+        }).ToLowerInvariant();
+        if (place.Trim().Length == 0) return false;
+        return !new[] { "cuba", "iran", "north korea", "syria", "russia", "belarus", "crimea", "donetsk", "luhansk", "zaporizhzhia", "kherson" }.Any(place.Contains);
+    }
+
+    private bool ConfirmedWillingToRelocate()
+    {
+        var saved = FindSavedAnswer("Are you willing to relocate for this role?")
+            ?? FindSavedAnswer("Are you open to relocate/work in other cities?");
+        return string.Equals(saved, "Yes", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool AsksForPublications(string question)

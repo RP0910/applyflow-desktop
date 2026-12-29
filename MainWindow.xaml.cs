@@ -104,7 +104,7 @@ public partial class MainWindow : Window
             _autoQueue = new AutoApply.Queue(() => Db);
             _autoQueue.RecoverInterrupted();
             _autoQueue.NormalizePausedReasons();
-            _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), _mind!, EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
+            _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), _mind!, _gptPool, _gpts, EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
                 (title, text) => Notify(title, text, FocusWindow));
             _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _gpts, _gptPool, _autoApply, _cvPrompt);
             UiView.CoreWebView2.NavigationCompleted += (_, _) =>

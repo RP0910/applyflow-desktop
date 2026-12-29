@@ -84,7 +84,7 @@
     const running = !!status?.running;
     view.innerHTML = `
       <h1>Auto Apply</h1>
-      <p class="af-lede">Jobright Autofill jobs run one after another. If a job fails or needs you, Auto Apply stops and waits for you to check it. Resume Ready applications reuse the tailored resume already saved for that job.</p>
+      <p class="af-lede">Jobright Autofill jobs run one after another. If ApplyMind does not know a question, ApplyFlow reads the field and its options, asks a connected GPT, fills the recommended answer, and trains ApplyMind. Resume Ready applications reuse the tailored resume already saved for that job.</p>
       <div class="af-row">
         <button type="button" class="btn btn-primary" data-af="start" ${running ? 'disabled' : ''}>Start Auto Apply</button>
         <button type="button" class="btn btn-primary" data-af="resume-ready" ${running ? 'disabled' : ''}>Apply Resume Ready</button>

@@ -105,6 +105,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
     private string? AnswerUnlocked(JsonObject query)
     {
         var question = query["question"].AsString() ?? "";
+        if (SkipLearnLabel(question)) return null;
         if (IsProfileContactQuestion(question) || AsksForWorkAuthStatus(question) || AsksForWorkAuthYesNo(question) || AsksForSponsorship(question))
         {
             var identity = FitFoundAnswer(query, FindUnlocked(query));
@@ -121,6 +122,105 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             AttachScrapedOptions(query);
             return !string.IsNullOrWhiteSpace(FitFoundAnswer(query, answer));
         }
+    }
+
+    public string? FitMappedAnswer(JsonObject query, string? answer)
+    {
+        lock (_gate)
+        {
+            if (query["context"] is null) query["context"] = ContextFromQuery(query);
+            AttachScrapedOptions(query);
+            var control = query["control"].AsString() ?? "text";
+            var options = Strings(query["options"]);
+            var mapped = Questions.UnambiguousControlValue(control, options, answer ?? "") ?? answer;
+            return FitFoundAnswer(query, mapped);
+        }
+    }
+
+    public JsonObject GptContext(string? jobKey, JsonArray? filled = null)
+    {
+        lock (_gate)
+        {
+            var profile = Db.GetProfileObject() ?? new JsonObject();
+            var candidate = new JsonObject();
+            foreach (var key in new[]
+                     {
+                         "fullName", "email", "phone", "location", "city", "state", "country", "streetAddress",
+                         "linkedinUrl", "githubUrl", "salaryPreference", "workAuthorizationNote",
+                     })
+            {
+                if (profile[key].AsString() is { Length: > 0 } value) candidate[key] = value;
+            }
+            if (profile["approvedAnswers"] is JsonArray approved)
+            {
+                var saved = new JsonArray();
+                foreach (var node in approved.OfType<JsonObject>().Take(40))
+                {
+                    var question = (node["questionPattern"].AsString() ?? node["question"].AsString() ?? "").Trim();
+                    var answer = (node["answer"].AsString() ?? "").Trim();
+                    if (question.Length == 0 || answer.Length == 0) continue;
+                    saved.Add(new JsonObject { ["question"] = question, ["answer"] = answer });
+                }
+                candidate["approvedAnswers"] = saved;
+            }
+
+            var facts = new JsonArray();
+            var keyBytes = Dek();
+            foreach (var row in Db.Query("SELECT fact_key, value_blob FROM applymind_facts"))
+            {
+                var value = Crypto.OpenText(keyBytes, Text(row, "value_blob")).Trim();
+                if (value.Length == 0) continue;
+                facts.Add(new JsonObject { ["fact"] = Text(row, "fact_key"), ["answer"] = value });
+            }
+
+            JsonObject? session = null;
+            if (!string.IsNullOrWhiteSpace(jobKey)) session = Db.GetSessionObject(jobKey);
+            var resume = session?["resume"] as JsonObject;
+            var resumeOut = new JsonObject();
+            if (resume?["summary"].AsString() is { Length: > 0 } summary) resumeOut["summary"] = TrimText(summary, 800);
+            if (resume?["headline"].AsString() is { Length: > 0 } headline) resumeOut["headline"] = headline;
+            var skills = new JsonArray();
+            foreach (var skill in ResumeSkills(resume).Take(40)) skills.Add(skill);
+            if (skills.Count > 0) resumeOut["skills"] = skills;
+            if (resume?["experience"] is JsonArray experience)
+            {
+                var roles = new JsonArray();
+                foreach (var node in experience.OfType<JsonObject>().Take(8))
+                {
+                    roles.Add(new JsonObject
+                    {
+                        ["company"] = node["company_name"]?.DeepClone() ?? node["company"]?.DeepClone(),
+                        ["title"] = node["role_title"]?.DeepClone() ?? node["title"]?.DeepClone(),
+                        ["description"] = TrimText(node["role_description"].AsString() ?? "", 280),
+                    });
+                }
+                resumeOut["experience"] = roles;
+            }
+
+            var job = session?["job"] as JsonObject ?? new JsonObject();
+            var jobOut = new JsonObject
+            {
+                ["title"] = job["title"]?.DeepClone(),
+                ["company"] = job["company"]?.DeepClone(),
+                ["location"] = job["location"]?.DeepClone(),
+                ["description"] = TrimText(job["description"].AsString() ?? "", 2200),
+            };
+
+            return new JsonObject
+            {
+                ["candidate"] = candidate,
+                ["savedAnswers"] = facts,
+                ["resume"] = resumeOut,
+                ["job"] = jobOut,
+                ["filled"] = filled?.DeepClone() ?? new JsonArray(),
+            };
+        }
+    }
+
+    private static string TrimText(string text, int max)
+    {
+        var value = text.Trim();
+        return value.Length <= max ? value : value[..max] + "…";
     }
 
     public object TrainNow()
@@ -412,6 +512,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
     private string? MatchUnlocked(JsonObject query)
     {
         var question = query["question"].AsString() ?? "";
+        if (SkipLearnLabel(question)) return null;
         var normalized = Questions.Canonicalize(question).Trim();
         if (normalized.Length == 0 || BlockedQuestions().Contains(normalized)) return null;
         if (FormScrape.IsLegal(question, Strings(query["options"]), query["fieldContext"].AsString()) && !FormScrape.IsPrivacyConsent(question, query["fieldContext"].AsString())) return null;
@@ -739,7 +840,10 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         return text.Equals("Resume/CV", StringComparison.OrdinalIgnoreCase)
             || text.Equals("Cover Letter", StringComparison.OrdinalIgnoreCase)
             || text.Equals("Pick date...", StringComparison.OrdinalIgnoreCase)
-            || text.Equals("Start typing...", StringComparison.OrdinalIgnoreCase);
+            || text.Equals("Start typing...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("Phone Extension", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("Extension", StringComparison.OrdinalIgnoreCase)
+            || System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(phone\s*)?extension\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
     private static bool IsBlankValue(string value)

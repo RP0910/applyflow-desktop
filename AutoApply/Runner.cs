@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using ApplyFlow.Desktop.ApplyMind;
 using ApplyFlow.Desktop.Browser;
+using ApplyFlow.Desktop.Chat;
+using ApplyFlow.Desktop.Claude;
 using ApplyFlow.Desktop.Host;
 
 namespace ApplyFlow.Desktop.AutoApply;
@@ -10,6 +12,8 @@ internal sealed class Runner(
     JobsBrowser browser,
     UiDriver ui,
     Service mind,
+    GptPool gptPool,
+    GptHub gpts,
     Func<Task> ensureReady,
     Action showApply,
     Action<string, object?> emit,
@@ -21,8 +25,10 @@ internal sealed class Runner(
     private Task? _loop;
     private string _label = "Idle";
     private string? _currentKey;
+    private string? _gptRequest;
     private bool _resumeReadyOnly;
     private readonly Dictionary<string, int> _fillTries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _gptTried = new(StringComparer.OrdinalIgnoreCase);
 
     public bool Running => _loop is { IsCompleted: false };
 
@@ -82,6 +88,7 @@ internal sealed class Runner(
     public void Stop()
     {
         _cancel?.Cancel();
+        if (_gptRequest is { Length: > 0 } request) gptPool.Cancel(request);
         _label = "Stopping…";
         Publish();
     }
@@ -143,9 +150,7 @@ internal sealed class Runner(
                             ? $"{paused.Title}: {outcome.Reason}"
                             : $"{paused.Title} at {paused.Company}: {outcome.Reason}";
                         notify("Job paused", reason);
-                        SetLabel($"Stopped for you to check. {reason}");
-                        notify("Auto Apply stopped", "A job needs your check before Auto Apply continues.");
-                        break;
+                        SetLabel($"Paused this job and continuing. {reason}");
                     }
                 }
                 catch (OperationCanceledException) { throw; }
@@ -154,9 +159,7 @@ internal sealed class Runner(
                     queue.Mark(job.JobKey, Queue.Paused, e.Message);
                     var reason = $"{job.Title} at {job.Company}: {e.Message}";
                     notify("Job paused", reason);
-                    SetLabel($"Stopped for you to check. {reason}");
-                    notify("Auto Apply stopped", "A job needs your check before Auto Apply continues.");
-                    break;
+                    SetLabel($"Paused this job and continuing. {reason}");
                 }
 
                 await ReleasePanelAsync(cancel);
@@ -247,6 +250,7 @@ internal sealed class Runner(
     {
         if (queue.AlreadyApplied(job.JobKey)) return (Queue.Skipped, "Already applied.");
         _fillTries.Clear();
+        _gptTried.Clear();
 
         browser.NavigateJobs(job.Url);
         await browser.WaitForJobsAsync(url => IsThisJob(url, job), cancel);
@@ -382,6 +386,7 @@ internal sealed class Runner(
     {
         var started = Environment.TickCount64;
         var submitted = false;
+        var submitTries = 0;
         var fillPasses = 0;
         var stallKey = "";
         var remembered = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
@@ -405,7 +410,7 @@ internal sealed class Runner(
             await FindTrainAndFillAsync(remembered, cancel);
             panel = await ui.ReadAsync();
 
-            if (!submitted && panel.Label == "Submit application")
+            if (panel.Label == "Submit application")
             {
                 if (panel.Disabled)
                 {
@@ -417,12 +422,18 @@ internal sealed class Runner(
                     }
                     var leftover = await RemainingRequiredAsync();
                     if (leftover.Legal)
-                        return (Queue.Paused, "A legal acknowledgement needs you before submit.");
+                        return (Queue.Paused, "A legal acknowledgement still needs an answer.");
                     if (leftover.Unmatched.Count > 0)
                         return (Queue.Paused, leftover.Unmatched.Count == 1
-                            ? "A question still needs an answer ApplyMind could not find yet."
-                            : $"{leftover.Unmatched.Count} questions still need answers ApplyMind could not find yet.");
+                            ? "A question still needs an answer after ApplyMind and GPT tried to fill it."
+                            : $"{leftover.Unmatched.Count} questions still need answers after ApplyMind and GPT tried to fill them.");
                     return (Queue.Paused, PauseReason(panel));
+                }
+                if (submitted)
+                {
+                    submitTries++;
+                    if (submitTries >= 4)
+                        return (Queue.Paused, "Submit did not finish, so this job was left for you.");
                 }
                 await RememberFilledAsync(remembered);
                 submitted = await ui.ClickPrimaryAsync("Submit application");
@@ -455,7 +466,7 @@ internal sealed class Runner(
                 }
                 var leftover = await RemainingRequiredAsync();
                 if (leftover.Legal)
-                    return (Queue.Paused, "A legal acknowledgement needs you before submit.");
+                    return (Queue.Paused, "A legal acknowledgement still needs an answer.");
                 if (leftover.Unmatched.Count > 0)
                 {
                     var key = string.Join("|", leftover.Unmatched);
@@ -467,8 +478,8 @@ internal sealed class Runner(
                         continue;
                     }
                     return (Queue.Paused, leftover.Unmatched.Count == 1
-                        ? "A required question is still empty after ApplyMind tried to fill it."
-                        : $"{leftover.Unmatched.Count} required questions are still empty after ApplyMind tried to fill them.");
+                        ? "A required question is still empty after ApplyMind and GPT tried to fill it."
+                        : $"{leftover.Unmatched.Count} required questions are still empty after ApplyMind and GPT tried to fill them.");
                 }
                 if (panel.Label is "Continue" || (await ui.ReadAsync()).Label is "Continue")
                     await ui.ClickPrimaryAsync("Continue");
@@ -542,6 +553,131 @@ internal sealed class Runner(
         catch (OperationCanceledException) { throw; }
         catch (Exception) { }
         await FillRemainingAsync(remembered, cancel);
+        await AskGptAndFillAsync(remembered, cancel);
+    }
+
+    private async Task AskGptAndFillAsync(Dictionary<string, JsonObject> remembered, CancellationToken cancel)
+    {
+        try
+        {
+            var scan = await SendPageAsync("AF_SCAN_FIELDS");
+            if (scan?["fields"] is not JsonArray fields) return;
+            var questions = new JsonArray();
+            var pending = new List<JsonObject>();
+            var filled = new JsonArray();
+            foreach (var node in fields)
+            {
+                if (node is not JsonObject field) continue;
+                var control = field["control"].AsString() ?? "";
+                var label = (field["label"].AsString() ?? "").Trim();
+                var current = (field["currentValue"].AsString() ?? "").Trim();
+                if (control is "file" || label.Length == 0) continue;
+                var query = FieldQuery(field);
+                if (!IsBlankValue(current))
+                {
+                    filled.Add(new JsonObject { ["question"] = label, ["answer"] = current });
+                    if (CityAlreadyFilled(field, current) || (mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current)))
+                        continue;
+                }
+                var fieldId = field["fieldId"].AsString() ?? "";
+                if (fieldId.Length == 0 || _gptTried.Contains(fieldId + "|" + label)) continue;
+                var copy = field.DeepClone()!.AsObject();
+                pending.Add(copy);
+                questions.Add(new JsonObject
+                {
+                    ["question"] = label,
+                    ["control"] = control.Length > 0 ? control : "text",
+                    ["required"] = field["required"].AsBool() == true,
+                    ["context"] = field["context"].AsString() ?? "",
+                    ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
+                });
+            }
+            if (pending.Count == 0) return;
+
+            SetLabel(pending.Count == 1
+                ? $"Asking GPT about “{pending[0]["label"].AsString()}”…"
+                : $"Asking GPT about {pending.Count} unanswered questions…");
+
+            var page = await SendPageAsync("AF_GET_PAGE_STATE");
+            var context = mind.GptContext(_currentKey, filled);
+            context["page"] = new JsonObject
+            {
+                ["url"] = page?["url"]?.DeepClone() ?? browser.JobsUrl,
+                ["title"] = page?["title"]?.DeepClone(),
+                ["company"] = page?["company"]?.DeepClone(),
+                ["site"] = page?["siteName"]?.DeepClone() ?? page?["site"]?.DeepClone(),
+                ["step"] = page?["step"]?.DeepClone(),
+            };
+            if (context["job"] is JsonObject job)
+            {
+                if (string.IsNullOrWhiteSpace(job["title"].AsString()) && page?["title"].AsString() is { Length: > 0 } title)
+                    job["title"] = title;
+                if (string.IsNullOrWhiteSpace(job["company"].AsString()) && page?["company"].AsString() is { Length: > 0 } pageCompany)
+                    job["company"] = pageCompany;
+            }
+
+            var jobTitle = context["job"]?["title"].AsString() ?? page?["title"].AsString() ?? "this job";
+            var company = context["job"]?["company"].AsString() ?? page?["company"].AsString() ?? "";
+            _gptRequest = JsonUtil.Rid("aa");
+            ChatResult result;
+            try
+            {
+                var req = new JsonObject
+                {
+                    ["requestId"] = _gptRequest,
+                    ["title"] = string.IsNullOrWhiteSpace(company) ? $"Apply — {jobTitle}" : $"Apply — {company} {jobTitle}",
+                    ["prompt"] = GptAsk.Prompt(context, questions),
+                    ["timeoutMs"] = 120_000,
+                };
+                result = gptPool.UsePool
+                    ? await gptPool.CompleteAsync(req)
+                    : await gpts.PrimaryClaude.CompleteAsync(req);
+            }
+            finally { _gptRequest = null; }
+
+            cancel.ThrowIfCancellationRequested();
+            if (!result.Ok || string.IsNullOrWhiteSpace(result.Text)) return;
+            foreach (var field in pending)
+            {
+                var fieldId = field["fieldId"].AsString() ?? "";
+                var label = (field["label"].AsString() ?? "").Trim();
+                if (fieldId.Length > 0) _gptTried.Add(fieldId + "|" + label);
+            }
+            var answers = GptAsk.Parse(result.Text);
+            if (answers.Count == 0) return;
+
+            var learned = new JsonArray();
+            foreach (var field in pending)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var label = (field["label"].AsString() ?? "").Trim();
+                var recommended = GptAsk.MatchQuestion(answers, label);
+                if (string.IsNullOrWhiteSpace(recommended)) continue;
+                var query = FieldQuery(field);
+                var fitted = mind.FitMappedAnswer(query, recommended);
+                if (string.IsNullOrWhiteSpace(fitted) && Strings(field["options"]).Length == 0)
+                    fitted = recommended.Trim();
+                if (string.IsNullOrWhiteSpace(fitted)) continue;
+                var fieldId = field["fieldId"].AsString() ?? "";
+                var control = field["control"].AsString() ?? "text";
+                var ok = await AnswerFieldAsync(fieldId, fitted);
+                if (!ok) ok = await FillFieldAsync(fieldId, fitted, control);
+                if (!ok) continue;
+                var copy = field.DeepClone()!.AsObject();
+                copy["currentValue"] = fitted;
+                if (_currentKey is { Length: > 0 }) copy["jobKey"] = _currentKey;
+                learned.Add(copy);
+                remembered[label] = copy;
+            }
+            if (learned.Count > 0)
+            {
+                try { mind.LearnSuccessfulApplication(learned); }
+                catch (Exception) { }
+            }
+            await RememberFilledAsync(remembered);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
     }
 
     private async Task FillRemainingAsync(Dictionary<string, JsonObject> remembered, CancellationToken cancel)
@@ -560,7 +696,8 @@ internal sealed class Runner(
                 var current = (field["currentValue"].AsString() ?? "").Trim();
                 var sensitive = field["sensitive"].AsString() ?? "";
                 if (control is "file" || label.Length == 0) continue;
-                if (sensitive == "legal_consent" && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString())) continue;
+                if ((sensitive == "legal_consent" || ApplyFlow.Desktop.ApplyMind.FormScrape.IsLegal(label, Strings(field["options"]), field["context"].AsString()))
+                    && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString())) continue;
                 var query = FieldQuery(field);
                 if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
                 var answer = mind.Exact(query);
@@ -673,7 +810,8 @@ internal sealed class Runner(
                 var required = field["required"].AsBool() == true;
                 var sensitive = field["sensitive"].AsString() ?? "";
                 var label = (field["label"].AsString() ?? "").Trim();
-                if (sensitive == "legal_consent" && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString()))
+                if ((sensitive == "legal_consent" || ApplyFlow.Desktop.ApplyMind.FormScrape.IsLegal(label, Strings(field["options"]), field["context"].AsString()))
+                    && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString()))
                 {
                     legal = true;
                     continue;
@@ -740,6 +878,11 @@ internal sealed class Runner(
             || text.Equals("start typing...", StringComparison.OrdinalIgnoreCase)
             || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static string[] Strings(JsonNode? node) =>
+        node is JsonArray array
+            ? array.Select(item => item.AsString() ?? "").Where(text => text.Length > 0).ToArray()
+            : [];
 
     private async Task<JsonObject?> SendPageAsync(string type) =>
         await browser.SendAsync(new JsonObject { ["type"] = type }) as JsonObject;
