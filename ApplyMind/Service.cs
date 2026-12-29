@@ -41,6 +41,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             SeedScrapedForms();
             SeedPrivacyConsentAnswers();
             CloseStaleReviews();
+            CleanupUnfitFoundAnswers();
             var regrouped = RegroupPatterns();
             if (regrouped) TrainIfNeeded(true);
             var model = ActiveModel();
@@ -86,6 +87,9 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         }).ToList();
     }
 
+    public bool UsesKnownApplicationAnswer(JsonObject query) =>
+        AsksForLanguageLevel(query) || AsksForRemoteWorkStates(query["question"].AsString() ?? "");
+
     public string? Exact(JsonObject query)
     {
         lock (_gate)
@@ -106,7 +110,8 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
     {
         var question = query["question"].AsString() ?? "";
         if (SkipLearnLabel(question)) return null;
-        if (IsProfileContactQuestion(question) || AsksForWorkAuthStatus(question) || AsksForWorkAuthYesNo(question) || AsksForSponsorship(question))
+        if (IsProfileContactQuestion(question) || AsksForWorkAuthStatus(question) || AsksForWorkAuthYesNo(question) || AsksForSponsorship(question)
+            || AsksForLanguageLevel(query) || AsksForRemoteWorkStates(question))
         {
             var identity = FitFoundAnswer(query, FindUnlocked(query));
             if (!string.IsNullOrWhiteSpace(identity)) return identity;
@@ -130,11 +135,40 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         {
             if (query["context"] is null) query["context"] = ContextFromQuery(query);
             AttachScrapedOptions(query);
+            var question = query["question"].AsString() ?? "";
             var control = query["control"].AsString() ?? "text";
             var options = Strings(query["options"]);
-            var mapped = Questions.UnambiguousControlValue(control, options, answer ?? "") ?? answer;
+            var raw = (answer ?? "").Trim();
+            if (question.Contains("non-compete", StringComparison.OrdinalIgnoreCase)
+                && (raw.Equals("checked", StringComparison.OrdinalIgnoreCase) || raw.Equals("check", StringComparison.OrdinalIgnoreCase)))
+            {
+                var saved = FindSavedAnswer(question)
+                    ?? FindFactOrSaved("employment.non_compete", Catalog.Find("non_compete")?.Prompt ?? "Are you subject to a non-compete or restrictive covenant?");
+                if (!string.IsNullOrWhiteSpace(saved)) raw = saved;
+            }
+            if (KeepsNestedHearAbout(question, options, raw))
+                return FitFoundAnswer(query, raw);
+            var mapped = Questions.UnambiguousControlValue(control, options, raw) ?? raw;
             return FitFoundAnswer(query, mapped);
         }
+    }
+
+    public JsonArray ResumeRoles(string? jobKey)
+    {
+        var roles = new JsonArray();
+        if (string.IsNullOrWhiteSpace(jobKey)) return roles;
+        var resume = Db.GetSessionObject(jobKey)?["resume"] as JsonObject;
+        if (resume?["experience"] is not JsonArray experience) return roles;
+        foreach (var node in experience.OfType<JsonObject>())
+        {
+            roles.Add(new JsonObject
+            {
+                ["company"] = node["company_name"]?.DeepClone() ?? node["company"]?.DeepClone(),
+                ["start"] = node["start"]?.DeepClone() ?? node["startDate"]?.DeepClone(),
+                ["end"] = node["end"]?.DeepClone() ?? node["endDate"]?.DeepClone(),
+            });
+        }
+        return roles;
     }
 
     public JsonObject GptContext(string? jobKey, JsonArray? filled = null)
@@ -191,7 +225,9 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                     {
                         ["company"] = node["company_name"]?.DeepClone() ?? node["company"]?.DeepClone(),
                         ["title"] = node["role_title"]?.DeepClone() ?? node["title"]?.DeepClone(),
-                        ["description"] = TrimText(node["role_description"].AsString() ?? "", 280),
+                        ["location"] = node["location"]?.DeepClone(),
+                        ["dates"] = string.Join(" – ", new[] { node["start"].AsString() ?? node["startDate"].AsString(), node["end"].AsString() ?? node["endDate"].AsString() }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                        ["description"] = TrimText(RoleText(node), 900),
                     });
                 }
                 resumeOut["experience"] = roles;
@@ -215,6 +251,14 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
                 ["filled"] = filled?.DeepClone() ?? new JsonArray(),
             };
         }
+    }
+
+    private static string RoleText(JsonObject role)
+    {
+        var text = role["role_description"].AsString()?.Trim() ?? "";
+        if (text.Length > 0) return text;
+        if (role["bullets"] is not JsonArray bullets) return "";
+        return string.Join(" ", bullets.Select(b => b.AsString()?.Trim()).Where(x => !string.IsNullOrWhiteSpace(x)));
     }
 
     private static string TrimText(string text, int max)
@@ -538,8 +582,10 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             }
             if (answers.Count == 1)
             {
-                var mapped = Questions.UnambiguousControlValue(control, options, answers.First());
+                var raw = answers.First();
+                var mapped = Questions.UnambiguousControlValue(control, options, raw);
                 if (!string.IsNullOrEmpty(mapped)) return mapped;
+                return raw;
             }
             if (answers.Count > 1) return null;
         }
@@ -589,8 +635,10 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             }
             if (answers.Count == 1)
             {
-                var mapped = Questions.UnambiguousControlValue(control, options, answers.First());
+                var raw = answers.First();
+                var mapped = Questions.UnambiguousControlValue(control, options, raw);
                 if (!string.IsNullOrEmpty(mapped)) return mapped;
+                return raw;
             }
             if (answers.Count > 1) return null;
         }
@@ -782,6 +830,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             var answer = (item["answer"].AsString() ?? "").Trim();
             var normalized = Questions.Canonicalize(question).Trim();
             if (question.Length == 0 || answer.Length == 0 || normalized.Length == 0) continue;
+            if (normalized is "role description" or "job title" or "company" or "company name") continue;
             if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) continue;
             var fitQuery = new JsonObject
             {
@@ -854,7 +903,19 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
             || text.Equals("select one", StringComparison.OrdinalIgnoreCase)
             || text.Equals("choose one", StringComparison.OrdinalIgnoreCase)
             || text.Equals("start typing...", StringComparison.OrdinalIgnoreCase)
-            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase);
+            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("please select", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("search", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("loading...", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPlaceholderChoice(string value) => IsBlankValue(value);
+
+    private static bool AsksForSpokenLanguage(string question)
+    {
+        var text = question.Trim().TrimEnd('*', '✱', ' ');
+        return text.Equals("Language", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("Languages", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool ReleaseQuestion(string question, string answer, string now)
@@ -1357,8 +1418,9 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
         changed |= UpsertProfileContact("Location", FirstProfileValue(profile, "location", "city"), now, "current location", "location city");
         changed |= UpsertProfileContact("Street address", profile["streetAddress"].AsString(), now, "address", "street");
         changed |= UpsertProfileContact("City", profile["city"].AsString(), now);
-        changed |= UpsertProfileContact("State", profile["state"].AsString(), now);
+        changed |= UpsertProfileContact("State", profile["state"].AsString(), now, "state province", "state/province");
         changed |= UpsertProfileContact("Postal code", profile["postalCode"].AsString(), now, "zip", "zip code");
+        changed |= UpsertProfileContact("Country", profile["country"].AsString(), now, "country region", "country of residence");
         return changed;
     }
 
@@ -1620,6 +1682,7 @@ internal sealed partial class Service(Func<Store> store, string keyFile)
 
     private (JsonObject? Model, bool Ran, bool Activated) TrainIfNeeded(bool changed)
     {
+        CleanupUnfitFoundAnswers();
         var regrouped = RegroupPatterns();
         var current = ActiveModel();
         if (!changed && !regrouped && current != null) return (current, false, false);

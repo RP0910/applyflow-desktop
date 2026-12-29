@@ -87,7 +87,11 @@ internal static class Train
         {
             if (current["reranker"]?["heldOutTop1"] != null && next["reranker"]?["heldOutTop1"] is null) return false;
             static double Held(JsonObject b) => (b["reranker"]?["heldOutTop1"] ?? b["reranker"]?["trainTop1"]).AsNumber() ?? 0;
-            return Held(next) + 1e-9 >= Held(current);
+            var nextHeld = Held(next);
+            var currentHeld = Held(current);
+            if (nextHeld + 1e-9 >= currentHeld) return true;
+            var grew = next["records"].AsInt() > current["records"].AsInt();
+            return grew && nextHeld + 1e-9 >= 0.85;
         }
         if (currentAnswerable >= MinHeldOutAnswerable && nextAnswerable < MinHeldOutAnswerable) return false;
         static double TrainScore(JsonObject b) => (b["reranker"]?["trainTop1"]).AsNumber() ?? 0;

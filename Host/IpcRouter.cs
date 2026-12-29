@@ -61,6 +61,7 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
             case "applymind.status": return await Task.Run(mind.Status);
             case "applymind.proposals": return await Task.Run(mind.Proposals);
             case "applymind.exact": return await Task.Run(() => mind.Exact(O(0)));
+            case "applymind.answerUnknown": return await AnswerUnknownAsync(O(0));
             case "applymind.findAndTrain": return await Task.Run(() => mind.FindAndTrain(O(0)["fields"] as JsonArray ?? [], O(0)["context"] as JsonObject));
             case "applymind.findResumeReady": return await Task.Run(mind.FindAndTrainResumeReady);
             case "applymind.accept": return await Task.Run(() => mind.AcceptFills(L(0)));
@@ -229,6 +230,101 @@ internal sealed class IpcRouter(MainWindow win, Func<Store> store, ApplyMind.Ser
         cvPrompt.ApplyChat(req);
         return req;
     }
+
+    private async Task<object> AnswerUnknownAsync(JsonObject req)
+    {
+        var fields = req["fields"] as JsonArray ?? [];
+        var jobKey = req["jobKey"].AsString();
+        var questions = new JsonArray();
+        var pending = new List<JsonObject>();
+        var filled = new JsonArray();
+        foreach (var node in fields.OfType<JsonObject>())
+        {
+            var label = (node["label"].AsString() ?? node["question"].AsString() ?? "").Trim();
+            var control = node["control"].AsString() ?? "text";
+            if (label.Length == 0 || control == "file") continue;
+            var sensitive = node["sensitive"].AsString() ?? "";
+            if ((sensitive == "legal_consent" || FormScrape.IsLegal(label, Strings(node["options"]), node["context"].AsString()))
+                && !FormScrape.IsPrivacyConsent(label, node["context"].AsString())) continue;
+            var query = new JsonObject
+            {
+                ["question"] = label,
+                ["control"] = control,
+                ["options"] = node["options"]?.DeepClone() ?? new JsonArray(),
+                ["sensitive"] = sensitive,
+                ["fieldContext"] = node["context"].AsString() ?? "",
+                ["jobKey"] = jobKey,
+            };
+            var exact = await Task.Run(() => mind.Exact(query));
+            if (!string.IsNullOrWhiteSpace(exact))
+            {
+                filled.Add(new JsonObject { ["question"] = label, ["answer"] = exact });
+                continue;
+            }
+            pending.Add(node);
+            questions.Add(new JsonObject
+            {
+                ["fieldId"] = node["fieldId"].AsString() ?? "",
+                ["question"] = label,
+                ["control"] = control,
+                ["required"] = node["required"].AsBool() == true,
+                ["context"] = node["context"].AsString() ?? "",
+                ["options"] = node["options"]?.DeepClone() ?? new JsonArray(),
+            });
+        }
+        if (pending.Count == 0) return Array.Empty<object>();
+
+        var context = mind.GptContext(jobKey, filled);
+        var jobTitle = context["job"]?["title"].AsString() ?? "this job";
+        var company = context["job"]?["company"].AsString() ?? "";
+        var chat = new JsonObject
+        {
+            ["requestId"] = JsonUtil.Rid("aq"),
+            ["title"] = string.IsNullOrWhiteSpace(company) ? $"Apply — {jobTitle}" : $"Apply — {company} {jobTitle}",
+            ["prompt"] = GptAsk.Prompt(context, questions),
+            ["timeoutMs"] = 120_000,
+        };
+        var result = gptPool.UsePool
+            ? await gptPool.CompleteAsync(chat)
+            : await gpts.PrimaryClaude.CompleteAsync(chat);
+        if (!result.Ok || string.IsNullOrWhiteSpace(result.Text)) return Array.Empty<object>();
+        var answers = GptAsk.Parse(result.Text);
+        if (answers.Count == 0) return Array.Empty<object>();
+
+        var output = new List<object>();
+        foreach (var field in pending)
+        {
+            var label = (field["label"].AsString() ?? field["question"].AsString() ?? "").Trim();
+            var fieldId = field["fieldId"].AsString() ?? "";
+            var recommended = fieldId.Length > 0 && answers.TryGetValue("id:" + fieldId, out var byId) ? byId : GptAsk.MatchQuestion(answers, label);
+            if (string.IsNullOrWhiteSpace(recommended)) continue;
+            var query = new JsonObject
+            {
+                ["question"] = label,
+                ["control"] = field["control"].AsString() ?? "text",
+                ["options"] = field["options"]?.DeepClone() ?? new JsonArray(),
+                ["sensitive"] = field["sensitive"].AsString() ?? "",
+                ["fieldContext"] = field["context"].AsString() ?? "",
+                ["jobKey"] = jobKey,
+            };
+            var history = (field["context"].AsString() ?? "").Contains("Work Experience", StringComparison.OrdinalIgnoreCase);
+            var fixedAnswer = mind.UsesKnownApplicationAnswer(query);
+            var fitted = history || fixedAnswer ? mind.Exact(query) : mind.FitMappedAnswer(query, recommended);
+            if ((history || fixedAnswer) && string.IsNullOrWhiteSpace(fitted)) fitted = mind.FitMappedAnswer(query, recommended);
+            var control = field["control"].AsString() ?? "text";
+            var choice = control is "combobox" or "select" or "checkbox" or "radio";
+            if (!history && !fixedAnswer && string.IsNullOrWhiteSpace(fitted) && !choice && Strings(field["options"]).Length == 0)
+                fitted = recommended.Trim();
+            if (string.IsNullOrWhiteSpace(fitted)) continue;
+            output.Add(new { fieldId = field["fieldId"].AsString() ?? "", question = label, answer = fitted });
+        }
+        return output;
+    }
+
+    private static string[] Strings(JsonNode? node) =>
+        node is JsonArray array
+            ? array.Select(item => item.AsString() ?? "").Where(text => text.Length > 0).ToArray()
+            : [];
 
     private static async Task<ChatResult> FinishChat(JsonObject req, Func<JsonObject, Task<ChatResult>> run) =>
         ResumeJson.Normalize(await run(req), req);

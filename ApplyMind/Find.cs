@@ -127,7 +127,17 @@ internal sealed partial class Service
         var sensitive = query["sensitive"].AsString() ?? "";
         if (sensitive is "legal_consent" && !FormScrape.IsPrivacyConsent(question, fieldContext)) return null;
         var context = ContextFromQuery(query);
+        query["context"] = context;
         string? Take(string? answer) => FitFoundAnswer(query, answer);
+
+        if (AsksForHistoryField(query))
+            return Take(FindHistoryAnswer(query));
+
+        if (AsksForLanguageLevel(query))
+            return Take(FindLanguageLevelAnswer(query));
+
+        if (AsksForRemoteWorkStates(question))
+            return Take(MainlandUsStates);
 
         var eeo = Take(FindEeoAnswer(question, control, options));
         if (!string.IsNullOrWhiteSpace(eeo)) return eeo;
@@ -211,6 +221,7 @@ internal sealed partial class Service
     {
         var question = (query["question"].AsString() ?? "").Trim();
         if (question.Length == 0 || answer.Trim().Length == 0) return false;
+        if (AsksForHistoryField(query)) return false;
         if (FormScrape.IsLegal(question, Strings(query["options"]), query["fieldContext"].AsString()) && !FormScrape.IsPrivacyConsent(question, query["fieldContext"].AsString())) return false;
         var control = ControlOf(query["control"].AsString());
         var catalog = Catalog.Match(question) ?? Catalog.MatchLoose(question);
@@ -318,6 +329,14 @@ internal sealed partial class Service
             value = FirstNonEmpty(profile["location"].AsString(), JoinLocation(profile));
         else if (AsksForCountry(question))
             value = profile["country"].AsString();
+        else if (AsksForHomeState(question))
+            value = profile["state"].AsString();
+        else if (AsksForHomeCity(question))
+            value = profile["city"].AsString();
+        else if (AsksForPostalCode(question))
+            value = profile["postalCode"].AsString();
+        else if (AsksForStreet(question))
+            value = FirstNonEmpty(profile["streetAddress"].AsString(), profile["addressLine1"].AsString());
         else if (question.Contains("linkedin", StringComparison.OrdinalIgnoreCase))
             value = profile["linkedinUrl"].AsString();
         else if (question.Contains("github", StringComparison.OrdinalIgnoreCase))
@@ -586,6 +605,19 @@ internal sealed partial class Service
         return null;
     }
 
+    private static bool KeepsNestedHearAbout(string question, string[] options, string answer)
+    {
+        var text = question.ToLowerInvariant();
+        if (!(text.Contains("hear") || text.Contains("how did you find") || text.Contains("source"))) return false;
+        if (string.IsNullOrWhiteSpace(answer) || options.Length == 0) return false;
+        var folders = options.Any(o => o.Trim().Equals("Job Board", StringComparison.OrdinalIgnoreCase))
+            && options.Any(o => o.Contains("Career Websites", StringComparison.OrdinalIgnoreCase)
+                || o.Contains("Employee Referral", StringComparison.OrdinalIgnoreCase)
+                || o.Contains("Recruiting Events", StringComparison.OrdinalIgnoreCase));
+        if (!folders) return false;
+        return !options.Any(o => o.Trim().Equals(answer.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
     private static CatalogQuestion? CatalogFromKeywords(string question)
     {
         var text = question.ToLowerInvariant();
@@ -626,6 +658,11 @@ internal sealed partial class Service
                 || question.Contains("three factors", StringComparison.OrdinalIgnoreCase)
                 || question.Contains("non-compete", StringComparison.OrdinalIgnoreCase)
                 || question.Contains("NYC metro", StringComparison.OrdinalIgnoreCase)
+                || AsksForCountry(question)
+                || AsksForHomeState(question)
+                || AsksForLanguageLevel(query)
+                || AsksForRemoteWorkStates(question)
+                || Questions.Canonicalize(question).Trim() is "role description" or "job title" or "company" or "company name"
                 || ExplainQuestion.IsMatch(question)
                 || Strings(query["options"]).Length > 0);
             if (!unfit) continue;
@@ -697,10 +734,53 @@ internal sealed partial class Service
     private static bool IsYesNo(string value) =>
         value.Equals("yes", StringComparison.OrdinalIgnoreCase) || value.Equals("no", StringComparison.OrdinalIgnoreCase);
 
+    private static int RequiredSelections(string question)
+    {
+        var match = Regex.Match(question, @"\b(?:select|choose|pick)(?:\s+the)?\s+(one|two|three|four|five|\d+)\b", RegexOptions.IgnoreCase);
+        if (!match.Success) return 0;
+        return match.Groups[1].Value.ToLowerInvariant() switch
+        {
+            "one" => 1,
+            "two" => 2,
+            "three" => 3,
+            "four" => 4,
+            "five" => 5,
+            _ => int.TryParse(match.Groups[1].Value, out var n) ? n : 0,
+        };
+    }
+
+    private static List<string> MatchSelections(string[] options, string answer)
+    {
+        var picked = new List<string>();
+        var parts = answer.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length <= 1) parts = [answer.Trim()];
+        foreach (var part in parts)
+        {
+            var hit = Questions.UnambiguousControlValue("checkbox", options, part);
+            if (!string.IsNullOrWhiteSpace(hit) && !picked.Contains(hit, StringComparer.OrdinalIgnoreCase))
+                picked.Add(hit);
+        }
+        if (picked.Count > 0) return picked;
+        foreach (var option in options.OrderByDescending(o => o.Length))
+        {
+            if (answer.Contains(option, StringComparison.OrdinalIgnoreCase) && !picked.Contains(option, StringComparer.OrdinalIgnoreCase))
+                picked.Add(option);
+        }
+        return picked;
+    }
+
     private string? FitFoundAnswer(JsonObject query, string? answer)
     {
-        if (string.IsNullOrWhiteSpace(answer)) return null;
+        if (string.IsNullOrWhiteSpace(answer) || IsBlankValue(answer)) return null;
         var question = query["question"].AsString() ?? "";
+        if (AsksForSpokenLanguage(question))
+        {
+            var languageOptions = Strings(query["options"]);
+            var english = languageOptions.FirstOrDefault(option => option.Equals("English", StringComparison.OrdinalIgnoreCase)
+                || option.StartsWith("English", StringComparison.OrdinalIgnoreCase));
+            if (english is not null && answer.Contains("English", StringComparison.OrdinalIgnoreCase))
+                return english;
+        }
         var control = query["control"].AsString() ?? "text";
         var options = Strings(query["options"]);
         if (FormScrape.IsPrivacyConsent(question, query["fieldContext"].AsString()))
@@ -711,6 +791,14 @@ internal sealed partial class Service
                 || IsYesNo(wanted) || wanted.StartsWith("Yes", StringComparison.OrdinalIgnoreCase))
                 return control is "checkbox" || options.Length == 0 ? "checked" : Questions.UnambiguousControlValue(control, options, "Yes") ?? "Yes";
         }
+        if (AsksForHistoryField(query))
+        {
+            var wanted = FindHistoryAnswer(query);
+            if (string.IsNullOrWhiteSpace(wanted)) return null;
+            return HistoryValueFits(question, answer, wanted) ? wanted : null;
+        }
+        var historyOnly = Questions.Canonicalize(question).Trim();
+        if (historyOnly is "role description" or "job title" or "company" or "company name" or "employer") return null;
         if (SkipLearnLabel(question) && !AsksForLocation(question)) return null;
         if (AsksForWorkAuthStatus(question) && IsYesNo(answer)) return null;
         if ((question.Contains("address (line 2)", StringComparison.OrdinalIgnoreCase) || question.Contains("address line 2", StringComparison.OrdinalIgnoreCase))
@@ -718,7 +806,15 @@ internal sealed partial class Service
             return null;
         if (ExplainQuestion.IsMatch(question) && answer.Length < 80)
             return null;
-        if (!ExplainQuestion.IsMatch(question) && (answer.Length > 280 || answer.StartsWith("I have hands-on experience that matches this question", StringComparison.OrdinalIgnoreCase)))
+        if (AsksForLanguageLevel(query))
+        {
+            if (IsBeginnerLanguageLevel(answer)) return null;
+            var level = FindLanguageLevelAnswer(query);
+            return string.IsNullOrWhiteSpace(level) ? null : level;
+        }
+        if (AsksForRemoteWorkStates(question))
+            return MainlandStatesFit(answer) ? MainlandUsStates : null;
+        if (!AsksForHistoryField(query) && !ExplainQuestion.IsMatch(question) && !AsksForRemoteWorkStates(question) && (answer.Length > 280 || answer.StartsWith("I have hands-on experience that matches this question", StringComparison.OrdinalIgnoreCase)))
             return null;
         if (AsksForPublications(question) && !ResumeMentionsPublications(query["context"]?["resume"] as JsonObject) && answer.Contains("hands-on experience", StringComparison.OrdinalIgnoreCase))
             return null;
@@ -726,13 +822,25 @@ internal sealed partial class Service
             return null;
         if (AsksForResidenceChoice(question) && !IsYesNo(answer))
             return null;
-        if (AsksForCountry(question) && Questions.IsUnitedStatesTerritory(answer))
+        if (AsksForCountry(question))
         {
-            var profileCountry = Db.GetProfileObject()?["country"].AsString() ?? "";
-            if (profileCountry.Length == 0 || Questions.IsUnitedStatesCountry(profileCountry))
-                return null;
+            var profileCountry = Db.GetProfileObject()?["country"].AsString()?.Trim() ?? "";
+            if (profileCountry.Length > 0)
+            {
+                var wanted = Questions.UnambiguousControlValue(control, options, profileCountry) ?? profileCountry;
+                return ProfileChoiceFits(answer, wanted, profileCountry, control, options) ? wanted : null;
+            }
         }
-        if (LooksLikeLocationValue(answer) && !AsksForLocation(question))
+        if (AsksForHomeState(question))
+        {
+            var profileState = Db.GetProfileObject()?["state"].AsString()?.Trim() ?? "";
+            if (profileState.Length > 0)
+            {
+                var wanted = Questions.UnambiguousControlValue(control, options, profileState) ?? Questions.ExpandUsState(profileState) ?? profileState;
+                return ProfileChoiceFits(answer, wanted, profileState, control, options) ? wanted : null;
+            }
+        }
+        if (LooksLikeLocationValue(answer) && !AsksForLocation(question) && !AsksForHistoryField(query))
             return null;
         if (AsksForGeocodeCity(question) && IsOtherUsCity(answer) && HasProfileCity())
             return null;
@@ -742,8 +850,31 @@ internal sealed partial class Service
             return null;
         if (question.Contains("three factors", StringComparison.OrdinalIgnoreCase) && IsYesNo(answer))
             return null;
-        if (question.Contains("non-compete", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(FindFactOrSaved("employment.non_compete", "non-compete")))
+        var needed = RequiredSelections(question);
+        if (needed > 1 && options.Length > 1)
+        {
+            var picked = MatchSelections(options, answer);
+            if (picked.Count < needed) return null;
+            return string.Join(" | ", picked.Take(needed));
+        }
+        if (question.Contains("non-compete", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(FindSavedAnswer(question))
+            && string.IsNullOrWhiteSpace(FindFactOrSaved("employment.non_compete", Catalog.Find("non_compete")?.Prompt ?? "Are you subject to a non-compete or restrictive covenant?")))
             return null;
+        if (answer.Equals("checked", StringComparison.OrdinalIgnoreCase) || answer.Equals("check", StringComparison.OrdinalIgnoreCase))
+        {
+            if (question.Contains("non-compete", StringComparison.OrdinalIgnoreCase))
+            {
+                var saved = FindSavedAnswer(question)
+                    ?? FindFactOrSaved("employment.non_compete", Catalog.Find("non_compete")?.Prompt ?? "Are you subject to a non-compete or restrictive covenant?");
+                if (!string.IsNullOrWhiteSpace(saved))
+                    return Questions.UnambiguousControlValue(control, options, saved) ?? saved;
+            }
+            if (control is "checkbox" && options.Length <= 1) return "checked";
+            var yes = Questions.UnambiguousControlValue(control, options, "Yes");
+            if (!string.IsNullOrWhiteSpace(yes)) return yes;
+            if (LooksYesNoQuestion(question)) return "Yes";
+        }
         if ((LooksYesNoQuestion(question) || AsksForYears(question)) && !IsYesNo(answer) && !answer.Any(char.IsDigit) && options.All(o => !o.Equals(answer, StringComparison.OrdinalIgnoreCase)))
             return null;
         if (LooksYesNoQuestion(question) && IsYesNo(answer))
@@ -752,6 +883,8 @@ internal sealed partial class Service
                 return null;
             return Questions.UnambiguousControlValue(control, options, answer) ?? answer;
         }
+        if (KeepsNestedHearAbout(question, options, answer))
+            return answer.Trim();
         if ((control is "radio" or "select" or "combobox" or "checkbox") && options.Length > 0)
             return Questions.UnambiguousControlValue(control, options, answer);
         if (LooksYesNoQuestion(question) && !IsYesNo(answer) && !answer.StartsWith("Yes", StringComparison.OrdinalIgnoreCase) && !answer.StartsWith("No", StringComparison.OrdinalIgnoreCase))
@@ -824,10 +957,104 @@ internal sealed partial class Service
             || question.Contains("github", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool ProfileChoiceFits(string answer, string wanted, string profile, string control, string[] options)
+    {
+        var current = answer.Trim();
+        if (current.Equals(wanted, StringComparison.OrdinalIgnoreCase) || current.Equals(profile, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var expandedCurrent = Questions.ExpandUsState(current);
+        var expandedProfile = Questions.ExpandUsState(profile) ?? Questions.ExpandUsState(wanted);
+        if (expandedCurrent is not null && expandedProfile is not null
+            && expandedCurrent.Equals(expandedProfile, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (Questions.IsUnitedStatesCountry(current)
+            && (Questions.IsUnitedStatesCountry(wanted) || Questions.IsUnitedStatesCountry(profile)))
+            return true;
+        var mapped = Questions.UnambiguousControlValue(control, options, current);
+        return !string.IsNullOrWhiteSpace(mapped) && mapped.Equals(wanted, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool AsksForCountry(string question)
     {
         var normalized = Questions.Canonicalize(question).Trim();
         return normalized is "country" or "country region" or "country of residence";
+    }
+
+    private static bool AsksForHomeState(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "state" or "state province" or "state/province" or "province";
+    }
+
+    private const string MainlandUsStates = "Alabama, Arizona, Arkansas, California, Colorado, Connecticut, Delaware, Florida, Georgia, Idaho, Illinois, Indiana, Iowa, Kansas, Kentucky, Louisiana, Maine, Maryland, Massachusetts, Michigan, Minnesota, Mississippi, Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New Mexico, New York, North Carolina, North Dakota, Ohio, Oklahoma, Oregon, Pennsylvania, Rhode Island, South Carolina, South Dakota, Tennessee, Texas, Utah, Vermont, Virginia, Washington, West Virginia, Wisconsin, Wyoming";
+
+    private static bool AsksForLanguageLevel(JsonObject query)
+    {
+        var question = (query["question"].AsString() ?? "").Trim().TrimEnd('*', '✱', ' ');
+        var normalized = Questions.Canonicalize(question).Trim();
+        var context = query["fieldContext"].AsString() ?? "";
+        var options = Strings(query["options"]);
+        var levelLabel = normalized is "level" or "overall" or "proficiency" or "language proficiency"
+            || question.Contains("language level", StringComparison.OrdinalIgnoreCase)
+            || question.Contains("proficiency", StringComparison.OrdinalIgnoreCase);
+        if (!levelLabel) return false;
+        if (normalized is not "level") return true;
+        return context.Contains("Language", StringComparison.OrdinalIgnoreCase)
+            || options.Any(option => option.Contains("C2", StringComparison.OrdinalIgnoreCase) || option.Contains("A2", StringComparison.OrdinalIgnoreCase) || option.Contains("Elementary", StringComparison.OrdinalIgnoreCase) || option.Contains("Native", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? FindLanguageLevelAnswer(JsonObject query)
+    {
+        var options = Strings(query["options"]);
+        return options.FirstOrDefault(option => option.Contains("C2", StringComparison.OrdinalIgnoreCase))
+            ?? options.FirstOrDefault(option => option.Contains("Native", StringComparison.OrdinalIgnoreCase) || option.Contains("Proficient", StringComparison.OrdinalIgnoreCase))
+            ?? "C2 (Proficient/Native Speaker)";
+    }
+
+    private static bool IsBeginnerLanguageLevel(string? value)
+    {
+        var text = (value ?? "").Trim();
+        return text.StartsWith("A1", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("A2", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Elementary", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Beginner", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool AsksForRemoteWorkStates(string question)
+    {
+        var text = question.ToLowerInvariant();
+        if (!text.Contains("state")) return false;
+        if (text.Contains("current location") || text.Contains("city, state")) return false;
+        return text.Contains("remote") || text.Contains("able to work");
+    }
+
+    private static bool MainlandStatesFit(string answer)
+    {
+        var text = answer ?? "";
+        var hits = 0;
+        foreach (var state in MainlandUsStates.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (text.Contains(state, StringComparison.OrdinalIgnoreCase)) hits++;
+        }
+        return hits >= 48;
+    }
+
+    private static bool AsksForHomeCity(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "city";
+    }
+
+    private static bool AsksForPostalCode(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "postal code" or "zip" or "zip code";
+    }
+
+    private static bool AsksForStreet(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "street" or "street address" or "address" or "address line 1";
     }
 
     private static bool AsksForLocation(string question)
@@ -980,6 +1207,182 @@ internal sealed partial class Service
         var value = text.ToLowerInvariant();
         return value.Contains("metro") || value.Contains("bay area") || value.Contains("united states") || value.Contains("outside of the us")
             || Regex.IsMatch(value, @"\b(al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)\b");
+    }
+
+    private string? FindHistoryAnswer(JsonObject query)
+    {
+        if (!AsksForHistoryField(query)) return null;
+        var role = MatchHistoryRole(query);
+        if (role is null) return null;
+        var question = Questions.Canonicalize(query["question"].AsString() ?? "").Trim();
+        if (question is "job title" or "title")
+            return FirstNonEmpty(role["role_title"].AsString(), role["title"].AsString());
+        if (question is "company" or "company name" or "employer")
+            return FirstNonEmpty(role["company_name"].AsString(), role["company"].AsString());
+        if (question is "location" or "job location" or "work location")
+            return role["location"].AsString()?.Trim();
+        if (question is "role description" or "description" or "responsibilities")
+            return RoleDescription(role);
+        if (question is "from" or "start date" or "from date")
+            return HistoryDate(role, start: true);
+        if (question is "to" or "end date" or "to date")
+            return HistoryDate(role, start: false);
+        if (question is "month" or "year")
+            return HistoryDatePart(role, query, question);
+        if (question.Contains("currently work here"))
+            return HistoryCurrent(role) ? "Yes" : "No";
+        return null;
+    }
+
+    private static bool AsksForHistoryField(JsonObject query)
+    {
+        var question = query["question"].AsString() ?? "";
+        var context = query["fieldContext"].AsString() ?? "";
+        if (!context.Contains("Work Experience", StringComparison.OrdinalIgnoreCase)) return false;
+        var normalized = Questions.Canonicalize(question).Trim();
+        if (normalized is "month" or "year")
+            return HistoryDateSide(context).Length > 0;
+        return AsksForHistoryLabel(question) || normalized is "from" or "to" or "start date" or "end date" or "from date" or "to date"
+            || question.Contains("currently work here", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool AsksForHistoryLabel(string question)
+    {
+        var normalized = Questions.Canonicalize(question).Trim();
+        return normalized is "role description" or "job title" or "company" or "company name" or "employer"
+            or "location" or "job location" or "work location" or "description" or "responsibilities";
+    }
+
+    private JsonObject? MatchHistoryRole(JsonObject query)
+    {
+        var resume = query["context"]?["resume"] as JsonObject ?? ContextFromQuery(query)["resume"] as JsonObject;
+        if (resume?["experience"] is not JsonArray experience || experience.Count == 0) return null;
+        var roles = experience.OfType<JsonObject>().ToList();
+        var context = query["fieldContext"].AsString() ?? "";
+        var index = HistoryIndex(context);
+        if (index >= 1 && index <= roles.Count) return roles[index - 1];
+        var byCompany = roles.Where(role =>
+        {
+            var company = FirstNonEmpty(role["company_name"].AsString(), role["company"].AsString());
+            if (string.IsNullOrWhiteSpace(company)) return false;
+            var compactContext = Regex.Replace(context, @"[^a-z0-9]+", "", RegexOptions.IgnoreCase);
+            var compactCompany = Regex.Replace(company, @"[^a-z0-9]+", "", RegexOptions.IgnoreCase);
+            return compactCompany.Length > 2 && compactContext.Contains(compactCompany, StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+        if (byCompany.Count == 1) return byCompany[0];
+        var byDates = roles.Where(role =>
+        {
+            var start = HistoryDate(role, start: true);
+            var end = HistoryDate(role, start: false);
+            return start.Length > 0 && context.Contains(start, StringComparison.OrdinalIgnoreCase)
+                && (end.Length == 0 || context.Contains(end, StringComparison.OrdinalIgnoreCase) || HistoryCurrent(role));
+        }).ToList();
+        if (byDates.Count == 1) return byDates[0];
+        return null;
+    }
+
+    private static int HistoryIndex(string context)
+    {
+        var match = Regex.Match(context, @"Work Experience\s+(\d+)", RegexOptions.IgnoreCase);
+        return match.Success && int.TryParse(match.Groups[1].Value, out var index) ? index : 0;
+    }
+
+    private static string RoleDescription(JsonObject role)
+    {
+        var text = role["role_description"].AsString()?.Trim() ?? role["description"].AsString()?.Trim() ?? "";
+        if (text.Length > 0) return text;
+        if (role["bullets"] is not JsonArray bullets) return "";
+        var lines = new List<string>();
+        foreach (var bullet in bullets)
+        {
+            var line = bullet.AsString()?.Trim() ?? "";
+            if (line.Length == 0) continue;
+            lines.Add(line.StartsWith("•", StringComparison.Ordinal) ? line : "• " + line);
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static string HistoryDateSide(string context)
+    {
+        var local = (context ?? "").Split('|')[0];
+        if (Regex.IsMatch(local, @"\bto\b", RegexOptions.IgnoreCase) && !Regex.IsMatch(local, @"\bfrom\b", RegexOptions.IgnoreCase))
+            return "to";
+        if (Regex.IsMatch(local, @"\bfrom\b", RegexOptions.IgnoreCase))
+            return "from";
+        return "";
+    }
+
+    private static string HistoryDatePart(JsonObject role, JsonObject query, string question)
+    {
+        var side = HistoryDateSide(query["fieldContext"].AsString() ?? "");
+        if (side.Length == 0) return "";
+        var date = HistoryDate(role, start: side == "from");
+        var parts = date.Split('/');
+        if (parts.Length < 2) return "";
+        if (question == "year") return parts[1];
+        var month = parts[0].TrimStart('0');
+        return month.Length == 0 ? "0" : month;
+    }
+
+    private static string HistoryDate(JsonObject role, bool start)
+    {
+        var raw = start
+            ? FirstNonEmpty(role["start"].AsString(), role["startDate"].AsString(), role["dates"].AsString())
+            : FirstNonEmpty(role["end"].AsString(), role["endDate"].AsString());
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var match = Regex.Match(raw, @"(\d{1,2})/(\d{4})");
+        if (match.Success) return match.Groups[1].Value.PadLeft(2, '0') + "/" + match.Groups[2].Value;
+        match = Regex.Match(raw, @"(\d{4})");
+        return match.Success ? match.Groups[1].Value : raw.Trim();
+    }
+
+    private static bool HistoryCurrent(JsonObject role)
+    {
+        var end = FirstNonEmpty(role["end"].AsString(), role["endDate"].AsString()) ?? "";
+        return end.Length == 0 || Regex.IsMatch(end, @"present|current|now", RegexOptions.IgnoreCase);
+    }
+
+    private static bool HistoryValueFits(string question, string answer, string wanted)
+    {
+        var current = Regex.Replace(answer.Trim(), @"\s+", " ");
+        var expect = Regex.Replace(wanted.Trim(), @"\s+", " ");
+        if (current.Equals(expect, StringComparison.OrdinalIgnoreCase)) return true;
+        var normalized = Questions.Canonicalize(question).Trim();
+        if (normalized is "role description" or "description" or "responsibilities")
+        {
+            var first = expect.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? expect;
+            first = first.TrimStart('•', ' ');
+            var probe = first.Length > 72 ? first[..72] : first;
+            return probe.Length >= 24 && current.Contains(probe, StringComparison.OrdinalIgnoreCase);
+        }
+        if (normalized is "location" or "job location" or "work location")
+        {
+            var left = Regex.Replace(current, @"[^a-z0-9]+", "", RegexOptions.IgnoreCase);
+            var right = Regex.Replace(expect, @"[^a-z0-9]+", "", RegexOptions.IgnoreCase);
+            return left.Length > 2 && right.Length > 2 && (left.Contains(right, StringComparison.OrdinalIgnoreCase) || right.Contains(left, StringComparison.OrdinalIgnoreCase));
+        }
+        if (normalized is "from" or "to" or "start date" or "end date" or "from date" or "to date")
+        {
+            var left = Regex.Replace(current, @"\D", "");
+            var right = Regex.Replace(expect, @"\D", "");
+            return left.Length > 0 && left == right;
+        }
+        if (normalized is "month" or "year")
+        {
+            var left = Regex.Replace(current, @"\D", "").TrimStart('0');
+            var right = Regex.Replace(expect, @"\D", "").TrimStart('0');
+            return left.Length > 0 && left == right;
+        }
+        if (question.Contains("currently work here", StringComparison.OrdinalIgnoreCase))
+        {
+            var wantOn = expect.StartsWith("yes", StringComparison.OrdinalIgnoreCase) || expect is "checked" or "true";
+            var isOn = current.StartsWith("yes", StringComparison.OrdinalIgnoreCase) || current is "checked" or "true";
+            var wantOff = expect.StartsWith("no", StringComparison.OrdinalIgnoreCase) || expect is "unchecked" or "false";
+            if (wantOn) return isOn;
+            if (wantOff) return !isOn;
+            return current.StartsWith(expect, StringComparison.OrdinalIgnoreCase);
+        }
+        return current.Equals(expect, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool PlaceMatches(string place, string option)

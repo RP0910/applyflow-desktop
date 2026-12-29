@@ -118,27 +118,31 @@ internal static class Questions
         if (exact != null) return exact;
         var unitedStates = MatchUnitedStatesOption(options, value);
         if (unitedStates != null || IsUnitedStatesQuery(value)) return unitedStates;
+        var state = MatchStateOption(options, value);
+        if (state != null) return state;
         var contains = options.Where(o =>
         {
             var lower = o.Trim().ToLowerInvariant();
+            if (IsUnitedStatesTerritory(o) && !IsUnitedStatesTerritory(value)) return false;
             return lower.Contains(v, StringComparison.Ordinal) || v.Contains(lower, StringComparison.Ordinal);
         }).ToList();
         if (contains.Count == 1) return contains[0];
-        var dotted = options.FirstOrDefault(o => o.Trim().Equals(value.Trim() + ".com", StringComparison.OrdinalIgnoreCase));
-        if (dotted != null) return dotted;
+        var dottedSkip = options.FirstOrDefault(o => o.Trim().Equals(value.Trim() + ".com", StringComparison.OrdinalIgnoreCase));
+        if (dottedSkip != null) return dottedSkip;
         if (contains.Count > 1) return null;
-        string? best = null;
-        var bestScore = 0d;
-        var wanted = Tokens(value).ToHashSet();
+        string? bestState = null;
+        var bestStateScore = 0d;
+        var wantedState = Tokens(value).ToHashSet();
         foreach (var option in options)
         {
+            if (IsUnitedStatesTerritory(option) && !IsUnitedStatesTerritory(value)) continue;
             var have = Tokens(option).ToHashSet();
-            if (have.Count == 0 || wanted.Count == 0) continue;
-            var inter = wanted.Count(have.Contains);
-            var score = Math.Max((double)inter / Math.Min(wanted.Count, have.Count), (double)inter / (wanted.Count + have.Count - inter));
-            if (score >= 0.55 && (best is null || score > bestScore)) (best, bestScore) = (option, score);
+            if (have.Count == 0 || wantedState.Count == 0) continue;
+            var inter = wantedState.Count(have.Contains);
+            var score = Math.Max((double)inter / Math.Min(wantedState.Count, have.Count), (double)inter / (wantedState.Count + have.Count - inter));
+            if (score >= 0.55 && (bestState is null || score > bestStateScore)) (bestState, bestStateScore) = (option, score);
         }
-        return best;
+        return bestState;
     }
 
     private static string BuildCanonical(string text)
@@ -205,16 +209,28 @@ internal static class Questions
     public static string? UnambiguousControlValue(string control, IReadOnlyList<string> options, string answer)
     {
         var value = answer.Trim();
-        if (value.Length == 0) return null;
+        if (value.Length == 0 || IsPlaceholderOption(value)) return null;
         var choice = control is "radio" or "select" or "combobox" or "checkbox";
         if (!choice || options.Count == 0) return value;
+        options = options.Where(o => !IsPlaceholderOption(o)).ToList();
+        if (options.Count == 0) return value;
         var hits = options.Where(o => string.Equals(o.Trim(), value, StringComparison.OrdinalIgnoreCase)).ToList();
         if (hits.Count == 1) return hits[0];
         if (hits.Count > 1) return null;
         var unitedStates = MatchUnitedStatesOption(options, value);
         if (unitedStates != null || IsUnitedStatesQuery(value)) return unitedStates;
+        var state = MatchStateOption(options, value);
+        if (state != null) return state;
         var eeo = MatchEeoOption(options, value);
         if (eeo != null) return eeo;
+        if (NestedSourceFolders(options))
+        {
+            var family = OptionFamily(value);
+            if (family is "job-board" or "company-site") return value;
+            if (value.Contains("referral", StringComparison.OrdinalIgnoreCase)
+                && options.Any(o => o.Contains("Referral", StringComparison.OrdinalIgnoreCase)))
+                return value;
+        }
         var wanted = OptionFamily(value);
         if (wanted is not null)
         {
@@ -229,6 +245,28 @@ internal static class Questions
         if (prefixHits.Count > 1) return null;
         return MatchOption(options, value);
     }
+
+    public static bool IsPlaceholderOption(string? value)
+    {
+        var text = (value ?? "").Trim();
+        return text.Length == 0
+            || text.Equals("select", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("select one", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("select...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("choose", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("choose one", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("please select", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("search", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("loading...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("start typing...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool NestedSourceFolders(IReadOnlyList<string> options) =>
+        options.Any(o => o.Trim().Equals("Job Board", StringComparison.OrdinalIgnoreCase))
+        && options.Any(o => o.Contains("Career Websites", StringComparison.OrdinalIgnoreCase)
+            || o.Contains("Employee Referral", StringComparison.OrdinalIgnoreCase)
+            || o.Contains("Recruiting Events", StringComparison.OrdinalIgnoreCase));
 
     private static string? OptionFamily(string value)
     {
@@ -268,6 +306,46 @@ internal static class Questions
     public static bool IsUnitedStatesCountry(string value) => IsUnitedStatesQuery(value) || IsUnitedStatesOption(value);
 
     public static bool IsUnitedStatesTerritory(string option) => UnitedStatesTerritory.IsMatch(option);
+
+    public static bool LooksLikeUsState(string value) => ExpandUsState(value) != null;
+
+    public static string? ExpandUsState(string value)
+    {
+        var text = value.Trim();
+        if (text.Length == 0) return null;
+        if (UsStates.TryGetValue(text, out var byAbbr)) return byAbbr;
+        return UsStates.Values.FirstOrDefault(name => name.Equals(text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? MatchStateOption(IReadOnlyList<string> options, string value)
+    {
+        var name = ExpandUsState(value);
+        if (name is null) return null;
+        var hits = options.Where(o =>
+        {
+            var text = o.Trim();
+            return text.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || text.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith(name + "(", StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+        return hits.Count == 1 ? hits[0] : hits.FirstOrDefault(o => o.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly Dictionary<string, string> UsStates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AL"] = "Alabama", ["AK"] = "Alaska", ["AZ"] = "Arizona", ["AR"] = "Arkansas", ["CA"] = "California",
+        ["CO"] = "Colorado", ["CT"] = "Connecticut", ["DE"] = "Delaware", ["DC"] = "District of Columbia",
+        ["FL"] = "Florida", ["GA"] = "Georgia", ["HI"] = "Hawaii", ["ID"] = "Idaho", ["IL"] = "Illinois",
+        ["IN"] = "Indiana", ["IA"] = "Iowa", ["KS"] = "Kansas", ["KY"] = "Kentucky", ["LA"] = "Louisiana",
+        ["ME"] = "Maine", ["MD"] = "Maryland", ["MA"] = "Massachusetts", ["MI"] = "Michigan", ["MN"] = "Minnesota",
+        ["MS"] = "Mississippi", ["MO"] = "Missouri", ["MT"] = "Montana", ["NE"] = "Nebraska", ["NV"] = "Nevada",
+        ["NH"] = "New Hampshire", ["NJ"] = "New Jersey", ["NM"] = "New Mexico", ["NY"] = "New York",
+        ["NC"] = "North Carolina", ["ND"] = "North Dakota", ["OH"] = "Ohio", ["OK"] = "Oklahoma", ["OR"] = "Oregon",
+        ["PA"] = "Pennsylvania", ["RI"] = "Rhode Island", ["SC"] = "South Carolina", ["SD"] = "South Dakota",
+        ["TN"] = "Tennessee", ["TX"] = "Texas", ["UT"] = "Utah", ["VT"] = "Vermont", ["VA"] = "Virginia",
+        ["WA"] = "Washington", ["WV"] = "West Virginia", ["WI"] = "Wisconsin", ["WY"] = "Wyoming",
+    };
 
     private static bool IsUnitedStatesQuery(string value) => UnitedStatesQuery.IsMatch(value.Trim());
 

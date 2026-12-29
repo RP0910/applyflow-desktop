@@ -385,6 +385,14 @@ internal static class Catalog
 
     public static CatalogQuestion? Match(string question)
     {
+        var hit = MatchExact(question);
+        if (hit != null) return hit;
+        var stripped = StripHelp(question);
+        return stripped.Length > 0 && stripped != question.Trim() ? MatchExact(stripped) : null;
+    }
+
+    private static CatalogQuestion? MatchExact(string question)
+    {
         var live = ApplyFlow.Desktop.ApplyMind.Questions.Canonicalize(question).Trim();
         if (live.Length == 0) return null;
         var compact = live.Replace(" ", "", StringComparison.Ordinal);
@@ -399,6 +407,14 @@ internal static class Catalog
         return null;
     }
 
+    private static string StripHelp(string question)
+    {
+        var text = question ?? "";
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*\*?\s*Disclosure will not affect[\s\S]*$", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*\*+\s*$", " ");
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim().TrimEnd('*', ' ');
+    }
+
     public static CatalogQuestion? MatchPattern(string question)
     {
         var bare = Bare(question);
@@ -409,7 +425,10 @@ internal static class Catalog
     {
         var exact = Match(question);
         if (exact != null) return exact;
-        return Closest(question, 0.78);
+        var hit = Closest(question, 0.78);
+        if (hit != null) return hit;
+        var stripped = StripHelp(question);
+        return stripped.Length > 0 && stripped != question.Trim() ? Closest(stripped, 0.78) : null;
     }
 
     private static CatalogQuestion? Closest(string question, double minimum)

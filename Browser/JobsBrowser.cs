@@ -12,7 +12,7 @@ internal sealed class JobsBrowser
 {
     public const string Partition = "persist:dice";
     private static readonly HashSet<string> ReadOnly = ["AF_PING", "AF_GET_PAGE_STATE", "AF_EXTRACT_JOB", "AF_LIST_JOBS", "AF_HIGHLIGHT_FIELD", "AF_SET_LAUNCHER", "AF_DIAGNOSE", "AF_CHECK_SUCCESS"];
-    private static readonly HashSet<string> Slow = ["AF_UPLOAD_DOCUMENT", "AF_SUBMIT", "AF_OPEN_APPLICATION", "AF_SCAN_FIELDS", "AF_FILL_FIELDS", "AF_ANSWER_FIELD"];
+    private static readonly HashSet<string> Slow = ["AF_UPLOAD_DOCUMENT", "AF_SUBMIT", "AF_OPEN_APPLICATION", "AF_SCAN_FIELDS", "AF_FILL_FIELDS", "AF_ANSWER_FIELD", "AF_PRUNE_EXPERIENCE", "AF_ENSURE_EXPERIENCE"];
 
     private readonly DiceInput _input;
     private readonly Diagnostics _diagnostics;

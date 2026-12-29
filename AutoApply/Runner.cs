@@ -17,7 +17,8 @@ internal sealed class Runner(
     Func<Task> ensureReady,
     Action showApply,
     Action<string, object?> emit,
-    Action<string, string> notify)
+    Action<string, string> notify,
+    Func<bool> stopOnProblem)
 {
     public const int DailyCap = 25;
     private static readonly TimeSpan BetweenJobs = TimeSpan.FromSeconds(8);
@@ -26,6 +27,7 @@ internal sealed class Runner(
     private string _label = "Idle";
     private string? _currentKey;
     private string? _gptRequest;
+    private string? _gptNote;
     private bool _resumeReadyOnly;
     private readonly Dictionary<string, int> _fillTries = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _gptTried = new(StringComparer.OrdinalIgnoreCase);
@@ -40,6 +42,7 @@ internal sealed class Runner(
         source = "jobright",
         dailyCap = DailyCap,
         appliedToday = queue.AppliedToday(),
+        onProblem = stopOnProblem() ? "stop" : "continue",
         queue = queue.Snapshot(),
     };
 
@@ -150,6 +153,13 @@ internal sealed class Runner(
                             ? $"{paused.Title}: {outcome.Reason}"
                             : $"{paused.Title} at {paused.Company}: {outcome.Reason}";
                         notify("Job paused", reason);
+                        if (stopOnProblem())
+                        {
+                            SetLabel($"Stopped so you can finish this application. {reason}");
+                            notify("Auto Apply stopped", reason);
+                            Publish();
+                            break;
+                        }
                         SetLabel($"Paused this job and continuing. {reason}");
                     }
                 }
@@ -159,6 +169,13 @@ internal sealed class Runner(
                     queue.Mark(job.JobKey, Queue.Paused, e.Message);
                     var reason = $"{job.Title} at {job.Company}: {e.Message}";
                     notify("Job paused", reason);
+                    if (stopOnProblem())
+                    {
+                        SetLabel($"Stopped so you can finish this application. {reason}");
+                        notify("Auto Apply stopped", reason);
+                        Publish();
+                        break;
+                    }
                     SetLabel($"Paused this job and continuing. {reason}");
                 }
 
@@ -251,6 +268,7 @@ internal sealed class Runner(
         if (queue.AlreadyApplied(job.JobKey)) return (Queue.Skipped, "Already applied.");
         _fillTries.Clear();
         _gptTried.Clear();
+        _gptNote = null;
 
         browser.NavigateJobs(job.Url);
         await browser.WaitForJobsAsync(url => IsThisJob(url, job), cancel);
@@ -389,6 +407,7 @@ internal sealed class Runner(
         var submitTries = 0;
         var fillPasses = 0;
         var stallKey = "";
+        var workingSince = 0L;
         var remembered = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         while (Environment.TickCount64 - started < 15 * 60_000)
         {
@@ -403,9 +422,14 @@ internal sealed class Runner(
 
             if (ApplyStillWorking(panel))
             {
-                await Task.Delay(700, cancel);
-                continue;
+                if (workingSince == 0) workingSince = Environment.TickCount64;
+                if (Environment.TickCount64 - workingSince < 90_000)
+                {
+                    await Task.Delay(700, cancel);
+                    continue;
+                }
             }
+            else workingSince = 0;
 
             await FindTrainAndFillAsync(remembered, cancel);
             panel = await ui.ReadAsync();
@@ -424,9 +448,7 @@ internal sealed class Runner(
                     if (leftover.Legal)
                         return (Queue.Paused, "A legal acknowledgement still needs an answer.");
                     if (leftover.Unmatched.Count > 0)
-                        return (Queue.Paused, leftover.Unmatched.Count == 1
-                            ? "A question still needs an answer after ApplyMind and GPT tried to fill it."
-                            : $"{leftover.Unmatched.Count} questions still need answers after ApplyMind and GPT tried to fill them.");
+                        return (Queue.Paused, GptPauseReason(leftover.Unmatched.Count, required: false));
                     return (Queue.Paused, PauseReason(panel));
                 }
                 if (submitted)
@@ -477,9 +499,7 @@ internal sealed class Runner(
                         await Task.Delay(700, cancel);
                         continue;
                     }
-                    return (Queue.Paused, leftover.Unmatched.Count == 1
-                        ? "A required question is still empty after ApplyMind and GPT tried to fill it."
-                        : $"{leftover.Unmatched.Count} required questions are still empty after ApplyMind and GPT tried to fill them.");
+                    return (Queue.Paused, GptPauseReason(leftover.Unmatched.Count, required: true));
                 }
                 if (panel.Label is "Continue" || (await ui.ReadAsync()).Label is "Continue")
                     await ui.ClickPrimaryAsync("Continue");
@@ -531,6 +551,20 @@ internal sealed class Runner(
     {
         try
         {
+            var roles = mind.ResumeRoles(_currentKey);
+            if (roles.Count > 0)
+            {
+                await browser.SendAsync(new JsonObject
+                {
+                    ["type"] = "AF_PRUNE_EXPERIENCE",
+                    ["roles"] = roles,
+                });
+                await browser.SendAsync(new JsonObject
+                {
+                    ["type"] = "AF_ENSURE_EXPERIENCE",
+                    ["roles"] = roles,
+                });
+            }
             var scan = await SendPageAsync("AF_SCAN_FIELDS");
             if (scan?["fields"] is JsonArray fields)
             {
@@ -565,6 +599,7 @@ internal sealed class Runner(
             var questions = new JsonArray();
             var pending = new List<JsonObject>();
             var filled = new JsonArray();
+            var fluent = FluentChecked(fields);
             foreach (var node in fields)
             {
                 if (node is not JsonObject field) continue;
@@ -572,6 +607,28 @@ internal sealed class Runner(
                 var label = (field["label"].AsString() ?? "").Trim();
                 var current = (field["currentValue"].AsString() ?? "").Trim();
                 if (control is "file" || label.Length == 0) continue;
+                var known = KnownListAnswer(field, IsBlankValue(current) ? null : current, fluent);
+                if (!string.IsNullOrWhiteSpace(known) && (IsBlankValue(current) || NeedsLanguageLevelUpgrade(field, current, fluent))
+                    && (IsSpokenLanguage(label) || NeedsLanguageLevelUpgrade(field, current, fluent)))
+                {
+                    var knownId = field["fieldId"].AsString() ?? "";
+                    if (knownId.Length > 0)
+                    {
+                        var ok = await AnswerFieldAsync(knownId, known);
+                        if (!ok) ok = await FillFieldAsync(knownId, known, control);
+                        if (ok)
+                        {
+                            var copyKnown = field.DeepClone()!.AsObject();
+                            copyKnown["currentValue"] = known;
+                            if (_currentKey is { Length: > 0 }) copyKnown["jobKey"] = _currentKey;
+                            remembered[label] = copyKnown;
+                            continue;
+                        }
+                    }
+                }
+                var sensitive = field["sensitive"].AsString() ?? "";
+                if ((sensitive == "legal_consent" || FormScrape.IsLegal(label, Strings(field["options"]), field["context"].AsString()))
+                    && !FormScrape.IsPrivacyConsent(label, field["context"].AsString())) continue;
                 var query = FieldQuery(field);
                 if (!IsBlankValue(current))
                 {
@@ -585,6 +642,7 @@ internal sealed class Runner(
                 pending.Add(copy);
                 questions.Add(new JsonObject
                 {
+                    ["fieldId"] = field["fieldId"]?.DeepClone(),
                     ["question"] = label,
                     ["control"] = control.Length > 0 ? control : "text",
                     ["required"] = field["required"].AsBool() == true,
@@ -636,30 +694,41 @@ internal sealed class Runner(
             finally { _gptRequest = null; }
 
             cancel.ThrowIfCancellationRequested();
-            if (!result.Ok || string.IsNullOrWhiteSpace(result.Text)) return;
+            if (!result.Ok || string.IsNullOrWhiteSpace(result.Text))
+            {
+                _gptNote = string.IsNullOrWhiteSpace(result.Detail) ? "GPT did not return an answer." : result.Detail;
+                return;
+            }
+            var answers = GptAsk.Parse(result.Text);
+            if (answers.Count == 0)
+            {
+                _gptNote = "GPT replied, but ApplyFlow could not read an application answer from that reply.";
+                return;
+            }
             foreach (var field in pending)
             {
                 var fieldId = field["fieldId"].AsString() ?? "";
                 var label = (field["label"].AsString() ?? "").Trim();
                 if (fieldId.Length > 0) _gptTried.Add(fieldId + "|" + label);
             }
-            var answers = GptAsk.Parse(result.Text);
-            if (answers.Count == 0) return;
 
             var learned = new JsonArray();
             foreach (var field in pending)
             {
                 cancel.ThrowIfCancellationRequested();
                 var label = (field["label"].AsString() ?? "").Trim();
-                var recommended = GptAsk.MatchQuestion(answers, label);
+                var fieldKey = field["fieldId"].AsString() ?? "";
+                var recommended = fieldKey.Length > 0 && answers.TryGetValue("id:" + fieldKey, out var byId) ? byId : GptAsk.MatchQuestion(answers, label);
                 if (string.IsNullOrWhiteSpace(recommended)) continue;
                 var query = FieldQuery(field);
                 var fitted = mind.FitMappedAnswer(query, recommended);
-                if (string.IsNullOrWhiteSpace(fitted) && Strings(field["options"]).Length == 0)
-                    fitted = recommended.Trim();
-                if (string.IsNullOrWhiteSpace(fitted)) continue;
-                var fieldId = field["fieldId"].AsString() ?? "";
                 var control = field["control"].AsString() ?? "text";
+                var choice = control is "combobox" or "select" or "checkbox" or "radio";
+                if (string.IsNullOrWhiteSpace(fitted) && !choice && Strings(field["options"]).Length == 0)
+                    fitted = recommended.Trim();
+                fitted = KnownListAnswer(field, fitted, FluentChecked(fields));
+                if (string.IsNullOrWhiteSpace(fitted) || IsBlankValue(fitted)) continue;
+                var fieldId = field["fieldId"].AsString() ?? "";
                 var ok = await AnswerFieldAsync(fieldId, fitted);
                 if (!ok) ok = await FillFieldAsync(fieldId, fitted, control);
                 if (!ok) continue;
@@ -673,11 +742,28 @@ internal sealed class Runner(
             {
                 try { mind.LearnSuccessfulApplication(learned); }
                 catch (Exception) { }
+                _gptNote = null;
             }
+            else _gptNote = "GPT answered, but none of those answers could be filled on this form.";
             await RememberFilledAsync(remembered);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception) { }
+        catch (Exception e)
+        {
+            _gptNote = string.IsNullOrWhiteSpace(e.Message) ? "GPT answering failed." : e.Message;
+        }
+    }
+
+    private string GptPauseReason(int count, bool required)
+    {
+        var head = required
+            ? (count == 1
+                ? "A required question is still empty after ApplyMind and GPT tried to fill it."
+                : $"{count} required questions are still empty after ApplyMind and GPT tried to fill them.")
+            : (count == 1
+                ? "A question still needs an answer after ApplyMind and GPT tried to fill it."
+                : $"{count} questions still need answers after ApplyMind and GPT tried to fill them.");
+        return string.IsNullOrWhiteSpace(_gptNote) ? head : head + " " + _gptNote;
     }
 
     private async Task FillRemainingAsync(Dictionary<string, JsonObject> remembered, CancellationToken cancel)
@@ -699,8 +785,9 @@ internal sealed class Runner(
                 if ((sensitive == "legal_consent" || ApplyFlow.Desktop.ApplyMind.FormScrape.IsLegal(label, Strings(field["options"]), field["context"].AsString()))
                     && !ApplyFlow.Desktop.ApplyMind.FormScrape.IsPrivacyConsent(label, field["context"].AsString())) continue;
                 var query = FieldQuery(field);
-                if (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current))) continue;
-                var answer = mind.Exact(query);
+                var fluent = FluentChecked(fields);
+                if (!NeedsLanguageLevelUpgrade(field, current, fluent) && (CityAlreadyFilled(field, current) || (!IsBlankValue(current) && mind.IsFitAnswer(query, current) && !NeedsCityRefill(field, current)))) continue;
+                var answer = KnownListAnswer(field, NeedsLanguageLevelUpgrade(field, current, fluent) ? null : mind.Exact(query), fluent);
                 if (string.IsNullOrWhiteSpace(answer)) continue;
                 var fieldId = field["fieldId"].AsString() ?? "";
                 if (fieldId.Length == 0) continue;
@@ -783,7 +870,12 @@ internal sealed class Runner(
                     },
                 },
             }) as JsonObject;
-            return result?["ok"].AsBool() == true;
+            if (result?["results"] is JsonArray rows)
+            {
+                var row = rows.OfType<JsonObject>().FirstOrDefault(item => item["fieldId"].AsString() == fieldId);
+                return row?["ok"].AsBool() == true;
+            }
+            return false;
         }
         catch (Exception)
         {
@@ -849,6 +941,8 @@ internal sealed class Runner(
         if (IsBlankValue(current) || NeedsCityRefill(field, current)) return false;
         var label = (field["label"].AsString() ?? "").Trim();
         var name = field["name"].AsString() ?? "";
+        var context = field["context"].AsString() ?? "";
+        if (context.Contains("Work Experience", StringComparison.OrdinalIgnoreCase)) return false;
         if (!label.Contains("location (city)", StringComparison.OrdinalIgnoreCase) && name != "candidate-location" && !label.Equals("Location", StringComparison.OrdinalIgnoreCase) && !label.Equals("City", StringComparison.OrdinalIgnoreCase))
             return false;
         return current.Length > 2
@@ -868,6 +962,69 @@ internal sealed class Runner(
             || panel.Label.EndsWith("...");
     }
 
+    private static bool FluentChecked(JsonArray fields) =>
+        fields.OfType<JsonObject>().Any(field =>
+        {
+            var label = field["label"].AsString() ?? "";
+            var current = (field["currentValue"].AsString() ?? "").Trim();
+            return label.Contains("fluent", StringComparison.OrdinalIgnoreCase)
+                && (current.Equals("checked", StringComparison.OrdinalIgnoreCase) || current.Contains("fluent", StringComparison.OrdinalIgnoreCase));
+        });
+
+    private static bool NeedsLanguageLevelUpgrade(JsonObject field, string current, bool fluent)
+    {
+        if (!fluent) return false;
+        var label = CleanLabel(field["label"].AsString());
+        return IsLanguageLevel(label) && (IsBlankValue(current) || IsBeginnerLevel(current));
+    }
+
+    private static string? KnownListAnswer(JsonObject field, string? answer, bool fluent)
+    {
+        var label = CleanLabel(field["label"].AsString());
+        var options = Strings(field["options"]).Where(option => !IsBlankValue(option)).ToArray();
+        var current = (field["currentValue"].AsString() ?? "").Trim();
+        if (IsSpokenLanguage(label) && (string.IsNullOrWhiteSpace(answer) || IsBlankValue(answer) || answer.Contains("English", StringComparison.OrdinalIgnoreCase)))
+            return options.FirstOrDefault(option => option.Equals("English", StringComparison.OrdinalIgnoreCase) || option.StartsWith("English", StringComparison.OrdinalIgnoreCase)) ?? "English";
+        if (AsksForRemoteWorkStates(label) && (string.IsNullOrWhiteSpace(answer) || !answer.Contains("Wyoming", StringComparison.OrdinalIgnoreCase) || !answer.Contains("Alabama", StringComparison.OrdinalIgnoreCase)))
+            return "Alabama, Arizona, Arkansas, California, Colorado, Connecticut, Delaware, Florida, Georgia, Idaho, Illinois, Indiana, Iowa, Kansas, Kentucky, Louisiana, Maine, Maryland, Massachusetts, Michigan, Minnesota, Mississippi, Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New Mexico, New York, North Carolina, North Dakota, Ohio, Oklahoma, Oregon, Pennsylvania, Rhode Island, South Carolina, South Dakota, Tennessee, Texas, Utah, Vermont, Virginia, Washington, West Virginia, Wisconsin, Wyoming";
+        if (IsLanguageLevel(label) && fluent && (string.IsNullOrWhiteSpace(answer) || IsBlankValue(answer) || IsBeginnerLevel(answer) || IsBeginnerLevel(current)))
+            return options.FirstOrDefault(option => option.Contains("C2", StringComparison.OrdinalIgnoreCase) || option.Contains("Native", StringComparison.OrdinalIgnoreCase))
+                ?? options.FirstOrDefault(option => option.Contains("Fluent", StringComparison.OrdinalIgnoreCase))
+                ?? options.FirstOrDefault(option => option.Contains("C1", StringComparison.OrdinalIgnoreCase) || option.Contains("Advanced", StringComparison.OrdinalIgnoreCase))
+                ?? "C2 (Proficient/Native Speaker)";
+        if (string.IsNullOrWhiteSpace(answer) || IsBlankValue(answer)) return null;
+        return answer.Trim();
+    }
+
+    private static bool AsksForRemoteWorkStates(string label)
+    {
+        var text = label.ToLowerInvariant();
+        if (!text.Contains("state")) return false;
+        if (text.Contains("current location") || text.Contains("city, state")) return false;
+        return text.Contains("remote") || text.Contains("able to work");
+    }
+
+    private static bool IsSpokenLanguage(string label) =>
+        label.Equals("Language", StringComparison.OrdinalIgnoreCase) || label.Equals("Languages", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsLanguageLevel(string label) =>
+        label.Equals("Level", StringComparison.OrdinalIgnoreCase)
+        || label.Equals("Overall", StringComparison.OrdinalIgnoreCase)
+        || label.Equals("Proficiency", StringComparison.OrdinalIgnoreCase)
+        || label.Equals("Language proficiency", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsBeginnerLevel(string? value)
+    {
+        var text = (value ?? "").Trim();
+        return text.StartsWith("A1", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("A2", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Elementary", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Beginner", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Basic", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CleanLabel(string? label) => (label ?? "").Trim().TrimEnd('*', '✱', ' ');
+
     private static bool IsBlankValue(string value)
     {
         var text = value.Trim();
@@ -876,7 +1033,9 @@ internal sealed class Runner(
             || text.Equals("select one", StringComparison.OrdinalIgnoreCase)
             || text.Equals("choose one", StringComparison.OrdinalIgnoreCase)
             || text.Equals("start typing...", StringComparison.OrdinalIgnoreCase)
-            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase);
+            || text.Equals("pick date...", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("search", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("loading...", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string[] Strings(JsonNode? node) =>

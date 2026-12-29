@@ -42,6 +42,16 @@
     #${VIEW_ID} .af-meta { color: var(--ink-2, #52606d); font-size: 12px; margin-bottom: 6px; }
     #${VIEW_ID} .af-reason { margin: 0 0 10px; }
     #${VIEW_ID} .af-empty { color: var(--ink-2, #52606d); }
+    #${VIEW_ID} .af-choice, #af-auto-problem .af-choice {
+      display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; color: var(--ink, #1f2933);
+    }
+    #${VIEW_ID} .af-choice input, #af-auto-problem .af-choice input { margin-top: 2px; }
+    #af-auto-problem {
+      background: var(--surface, #fff); border: 1px solid var(--border, #e4e7eb);
+      border-radius: 12px; padding: 14px 16px; margin: 12px 0;
+    }
+    #af-auto-problem h2 { margin: 0 0 4px; font-size: 15px; }
+    #af-auto-problem p { margin: 0 0 8px; color: var(--ink-2, #52606d); font-size: 13px; }
     #${STRIP_ID} {
       display: none; flex: 0 0 auto; width: 100%; margin: 0; padding: 8px 12px;
       border-bottom: 1px solid var(--border, #e4e7eb);
@@ -59,6 +69,18 @@
   };
 
   const pausedCount = () => status?.queue?.paused || 0;
+  const onProblem = () => status?.onProblem === 'continue' ? 'continue' : 'stop';
+  const problemChoices = (name) => `
+    <label class="af-choice"><input type="radio" name="${name}" data-af="on-problem" value="stop" ${onProblem() === 'stop' ? 'checked' : ''}> Stop and wait so I can finish this application</label>
+    <label class="af-choice"><input type="radio" name="${name}" data-af="on-problem" value="continue" ${onProblem() === 'continue' ? 'checked' : ''}> Continue to the next application</label>
+  `;
+  const saveOnProblem = async (mode) => {
+    const settings = await invoke('kv.get', 'applyflow.settings.v1');
+    const next = settings && typeof settings === 'object' && !Array.isArray(settings) ? { ...settings } : {};
+    next.autoApplyOnProblem = mode === 'continue' ? 'continue' : 'stop';
+    await invoke('kv.set', 'applyflow.settings.v1', next);
+    await refresh();
+  };
 
   const jobLine = (job) => {
     const company = job.company ? ` @ ${job.company}` : '';
@@ -85,6 +107,11 @@
     view.innerHTML = `
       <h1>Auto Apply</h1>
       <p class="af-lede">Jobright Autofill jobs run one after another. If ApplyMind does not know a question, ApplyFlow reads the field and its options, asks a connected GPT, fills the recommended answer, and trains ApplyMind. Resume Ready applications reuse the tailored resume already saved for that job.</p>
+      <div class="af-card">
+        <h2>When a job has a problem</h2>
+        <p class="af-meta">A paused application stays open when Auto Apply stops, so you can finish it and ApplyMind can learn the answers.</p>
+        ${problemChoices('af-auto-problem-view')}
+      </div>
       <div class="af-row">
         <button type="button" class="btn btn-primary" data-af="start" ${running ? 'disabled' : ''}>Start Auto Apply</button>
         <button type="button" class="btn btn-primary" data-af="resume-ready" ${running ? 'disabled' : ''}>Apply Resume Ready</button>
@@ -184,6 +211,7 @@
         strip.textContent = running ? `Auto Apply: ${status.label || 'Working…'}` : '';
       }
       if (open) render();
+      mountSettings();
     } catch {
       /* screens or bridge are still starting */
     }
@@ -217,6 +245,10 @@
       const button = e.target.closest('[data-af]');
       if (!button) return;
       const action = button.getAttribute('data-af');
+      if (action === 'on-problem') {
+        await saveOnProblem(button.value);
+        return;
+      }
       if (action === 'start') {
         await invoke('autoApply.start');
         setOpen(false);
@@ -246,6 +278,25 @@
     desktop.appendChild(view);
   };
 
+  const mountSettings = () => {
+    const section = document.querySelector('section[aria-labelledby="set-apply"]');
+    if (!section) return;
+    let card = document.getElementById('af-auto-problem');
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'af-auto-problem';
+      card.addEventListener('change', async (e) => {
+        const input = e.target.closest('[data-af="on-problem"]');
+        if (input) await saveOnProblem(input.value);
+      });
+      section.appendChild(card);
+    }
+    const signature = onProblem();
+    if (card.dataset.mode === signature) return;
+    card.dataset.mode = signature;
+    card.innerHTML = `<h2>When Auto Apply hits a problem</h2><p>Stop and leave the application open, or continue to the next job.</p>${problemChoices('af-auto-problem-settings')}`;
+  };
+
   const mountStrip = () => {
     const host = document.querySelector('.apply-panel .panel') || document.querySelector('.apply-panel');
     if (!host) return;
@@ -266,6 +317,7 @@
       mountNav();
       mountView();
       mountStrip();
+      mountSettings();
       const desktop = document.querySelector('.desktop');
       if (desktop) desktop.classList.toggle('af-auto-open', open);
       if (open) {

@@ -5,7 +5,7 @@ namespace ApplyFlow.Desktop.Claude;
 
 internal static class ClaudeReply
 {
-    private static readonly Regex Markers = new("\"company_name\"|\"companies\"|\"roles\"|\"experience\"|\"contact\"|\"summary\"|\"application_answer\"", RegexOptions.Compiled);
+    private static readonly Regex Markers = new("\"company_name\"|\"companies\"|\"roles\"|\"experience\"|\"contact\"|\"summary\"|\"application_answer\"|\"answers\"", RegexOptions.Compiled);
     private static readonly Regex Fence = new("```(?:json)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
     private const string Curly = "“”„‟″‶＂";

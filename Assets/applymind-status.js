@@ -13,8 +13,8 @@
     const activated = status?.lastTrainActivated ? 'activated' : 'kept previous';
     return `
       <h3 class="section-title" id="af-mind-status-h">ApplyMind model</h3>
-      <p class="small muted">Fill matches a new question wording with the trained model, then retrains after each successful apply.</p>
-      <p class="small">Version <span class="strong">${version}</span> · ${status?.records ?? 0} answers · ${status?.patterns ?? 0} patterns · ${status?.verified ?? 0} verified</p>
+      <p class="small muted">ApplyMind remembers answers. GPT answers questions ApplyMind does not know yet. Successful fills are saved and the model retrains.</p>
+      <p class="small">Version <span class="strong">${version}</span> · ${status?.records ?? 0} saved answers · ${status?.trainedRecords ?? 0} in the active model · ${status?.patterns ?? 0} patterns · ${status?.verified ?? 0} verified</p>
       <p class="small">Train Top-1 ${pct(status?.trainTop1)} · held-out Top-1 ${pct(status?.heldOutTop1)} · ${status?.heldOutAnswerable ?? 0} held-out questions · last train ${activated}</p>
     `;
   };

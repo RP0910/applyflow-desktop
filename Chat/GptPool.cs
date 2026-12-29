@@ -347,6 +347,11 @@ internal sealed class GptPool
         var needsSchema = current.Contains(CvPrompt.Contract, StringComparison.Ordinal)
             && !(current.Contains("company_name", StringComparison.Ordinal) && current.Contains("cover_letter", StringComparison.Ordinal));
         if (current.Length <= limit && !needsSchema) return;
+        if (current.Contains("\"task\":\"application_answer\"", StringComparison.Ordinal))
+        {
+            if (current.Length > limit) attempt["prompt"] = current[..limit];
+            return;
+        }
         if (_cvPrompt.CompactChat(basis) is { } compact && compact.Length <= limit)
         {
             attempt["prompt"] = compact;

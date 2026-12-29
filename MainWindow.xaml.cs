@@ -105,7 +105,7 @@ public partial class MainWindow : Window
             _autoQueue.RecoverInterrupted();
             _autoQueue.NormalizePausedReasons();
             _autoApply = new AutoApply.Runner(_autoQueue, _browser!, new UiDriver(UiView), _mind!, _gptPool, _gpts, EnsureAutoApplyReadyAsync, () => ShowView("apply"), Emit,
-                (title, text) => Notify(title, text, FocusWindow));
+                (title, text) => Notify(title, text, FocusWindow), StopAutoApplyOnProblem);
             _ipc = new IpcRouter(this, () => Db, _mind, _sync, _browser!, _gpts, _gptPool, _autoApply, _cvPrompt);
             UiView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
@@ -373,6 +373,12 @@ public partial class MainWindow : Window
     {
         _onNotificationClick = onClick;
         _tray?.ShowBalloonTip(8000, title, text.Length == 0 ? title : text[..Math.Min(250, text.Length)], WinForms.ToolTipIcon.Info);
+    }
+
+    private bool StopAutoApplyOnProblem()
+    {
+        var settings = Db.KvGetNode(Paths.SettingsKey) as JsonObject;
+        return !string.Equals(settings?["autoApplyOnProblem"].AsString(), "continue", StringComparison.OrdinalIgnoreCase);
     }
 
     private void CreateTray()
